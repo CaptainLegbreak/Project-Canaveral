@@ -34,6 +34,7 @@ add_library(canaveral_core STATIC
     src/worldmap.cpp
     src/character.cpp
     src/balance.cpp
+    src/itemart.cpp
     src/itemlook.cpp
     src/loot.cpp
     src/lootdata.cpp
@@ -157,6 +158,8 @@ target_link_libraries(encounter_check canaveral_core)
 # Item cards for rolled drops with their inventory icons: loot_cards <Fallout 2 folder> <out.ppm> [level] [seed] [count] [kind]
 add_executable(loot_cards tests/loot_cards.cpp)
 target_link_libraries(loot_cards canaveral_core)
+add_executable(tactics_items tests/tactics_items.cpp)
+target_link_libraries(tactics_items canaveral_core)
 # The loot catalogue: loot_catalog > docs/CANAVERAL_LOOT.md
 add_executable(loot_catalog tests/loot_catalog.cpp)
 target_link_libraries(loot_catalog canaveral_core)

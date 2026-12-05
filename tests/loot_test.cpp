@@ -2,6 +2,7 @@
 // what every kind of property does in a fight.
 #include "../src/balance.h"
 #include "../src/loadout.h"
+#include "../src/itemart.h"
 #include "../src/itemlook.h"
 #include "../src/loot.h"
 
@@ -374,6 +375,22 @@ int main() {
         for (int i = 0; i < 256; ++i) CHECK(none[size_t(i)] == i);
         // Ember turns a grey toward the reds.
         CHECK(finishRemap(Finish::Ember, pal)[100] >= 128);
+        // A Tactics picture into Fallout art (itemart.h): a 200x100 half-transparent-edged white bar on nothing comes
+        // out at most 90x60, aspect kept, opaque where covered, never transparent-index nor animated inside.
+        RgbaImage bar;
+        bar.width = 200, bar.height = 100;
+        bar.pixels.assign(size_t(bar.width) * bar.height, Rgba{});
+        for (int y = 20; y < 80; ++y)
+            for (int x = 10; x < 190; ++x) bar.pixels[size_t(y) * 200 + x] = Rgba{250, 250, 250, uint8_t(y == 20 ? 100 : 255)};
+        const FrmFrame art = toFalloutArt(bar, pal, 90, 60);
+        CHECK(art.width == 90 && art.height == 30);
+        int filled = 0;
+        for (uint8_t i : art.pixels) {
+            CHECK(i < 229 || i > 254);
+            filled += i != 0;
+        }
+        CHECK(filled >= 90 * 29);
+        CHECK(toFalloutArt(RgbaImage{}, pal, 90, 60).width == 0);
     }
     if (failures) return 1;
     std::printf("loot: ok\n");
