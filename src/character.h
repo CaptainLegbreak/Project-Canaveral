@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "loot.h"
 #include "perks.h"
 #include "protos.h"
 #include "skirmish.h"
@@ -53,6 +54,15 @@ public:
     bool wield(int32_t pid);  // must be carried
     bool wear(int32_t pid);
     int32_t wielded() const { return weapon_; }
+    // Dropped weapons with qualities and affixes (loot.h), carried apart from the plain pack; one can be wielded.
+    const std::vector<LootItem>& gear() const { return gear_; }
+    void take(const LootItem& item) { gear_.push_back(item); }
+    bool wieldGear(int index);  // -1: back to the plain weapon_
+    int wieldedGear() const { return wieldedGear_; }
+    // Picks the carried weapon (plain or dropped) that deals the most damage per second against nobody in particular
+    // (average damage with its affixes, divided by its attack time) and wields it. Returns its name.
+    std::string wieldBest(const ItemLibrary& items);
+    int magicFind() const;  // from Luck and the wielded weapon
     int32_t worn() const { return armor_; }
 
     // The character in a fight: its SPECIAL, hit points, skills (as training on top of SPECIAL), traits and perks,
@@ -71,6 +81,8 @@ private:
     int hitPoints_ = 0;
     std::map<int32_t, int> inventory_;
     int32_t weapon_ = -1, armor_ = -1;
+    std::vector<LootItem> gear_;
+    int wieldedGear_ = -1;
 };
 
 }  // namespace canaveral

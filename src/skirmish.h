@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <map>
 #include <random>
 #include <string>
@@ -112,6 +113,7 @@ struct GroundItem {
     int tile = -1;
     int32_t pid = 0;
     int count = 0;
+    int loot = -1;  // a dropped weapon with its own quality and affixes (loot.h), kept by whoever rolled it; -1: plain
 };
 
 struct SkirmishEvent {
@@ -132,6 +134,9 @@ public:
     void setNonLethal(bool on) { nonLethal_ = on; }
     // Fallout's AI packets with their combat lines: critters shout them now and then as they attack, miss and run.
     void setBarks(const AiPacketLibrary* barks) { barks_ = barks; }
+    // Called when a critter dies (after what it carried has fallen): the place for treasure drops (loot.h). It may
+    // add to ground().
+    void setOnDeath(std::function<void(Skirmish&, const Critter& dead, int killer)> f) { onDeath_ = std::move(f); }
     int add(const Critter& c);
 
     // Advances one tick.
@@ -171,6 +176,7 @@ private:
     std::vector<float> moveTimer_;
     std::vector<SkirmishEvent> log_;
     std::vector<GroundItem> ground_;
+    std::function<void(Skirmish&, const Critter&, int)> onDeath_;
     std::mt19937 rng_;
     float time_ = 0;
     CombatTuning tuning_;

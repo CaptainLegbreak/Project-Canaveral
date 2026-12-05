@@ -177,6 +177,7 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
         for (auto& [pid, n] : v.inventory)
             if (n > 0) ground_.push_back({v.tile, pid, n});
         v.inventory.clear();
+        if (onDeath_) onDeath_(*this, v, attacker);
         if (attacker >= 0 && v.experience > 0 && factions_.hostile(critters_[attacker].faction, v.faction) &&
             critters_[attacker].faction != v.faction) {
             critters_[attacker].experienceEarned += v.experience;

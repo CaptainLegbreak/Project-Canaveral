@@ -94,6 +94,20 @@ int main() {
     balance().rules = Rules::Diablo2;
     CHECK(c.maxHitPoints() == characterLife(c.special(), c.level()));
     CHECK(c.fighting(items).level == c.level() && c.fighting(items).maxHitPoints == c.maxHitPoints());
+    // A dropped pistol good enough to beat the plain rifle gets wielded, and fights with its affixes.
+    {
+        LootItem hard;
+        hard.pid = 1;
+        hard.quality = Quality::Magic;
+        hard.name = "Hardened 10mm Pistol of the Wastes";
+        hard.base = "10mm Pistol";
+        hard.properties = {{Property::EnhancedDamage, 150, 150}, {Property::Life, 10, 10}};  // beats the rifle
+        c.take(hard);
+        CHECK(c.wieldBest(items) == "Hardened 10mm Pistol of the Wastes" && c.wieldedGear() == 0);
+        const Critter f2 = c.fighting(items);
+        CHECK(f2.weapon.enhancedDamage == 150 && f2.weapon.quality == "Magic" && f2.maxHitPoints == c.maxHitPoints() + 10);
+        CHECK(f2.inventory.count(1) == 1);  // the plain pistol stays in the pack
+    }
     if (failures) return 1;
     std::printf("character: ok\n");
     return 0;

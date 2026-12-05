@@ -17,6 +17,7 @@
 #include "../src/encounters.h"
 #include "../src/worldmap.h"
 #include "../src/font.h"
+#include "../src/loot.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
@@ -148,6 +149,22 @@ int main(int argc, char** argv) {
     Factions f = Factions::canaveralDefaults();
     Skirmish s(level.elevations[e], f, 7);
     s.setBarks(&packets);
+    // Treasure: a monster the player's side kills may drop a weapon of its level with Diablo II style quality and
+    // affixes (loot.h); the hero's Luck is magic find.
+    LootTable lootTable;
+    lootTable.load(items);
+    std::vector<LootItem> drops;
+    std::mt19937 lootRng(argc > 10 ? unsigned(std::atoi(argv[10])) * 7919u : 5u);
+    s.setOnDeath([&](Skirmish& sk, const Critter& dead, int killer) {
+        if (dead.character || killer < 0 || !sk.critters()[size_t(killer)].character) return;
+        DropChances dc;
+        if (std::uniform_int_distribution<int>(1, 100)(lootRng) > dc.itemPercent) return;
+        const LootItem it = lootTable.roll(dead.level, magicFindFromLuck(sk.critters()[0].special[Stat::Luck]), lootRng);
+        if (it.pid < 0) return;
+        drops.push_back(it);
+        sk.ground().push_back({dead.tile, it.pid, 1, int(drops.size()) - 1});
+        std::printf("  %s drops [%s] %s\n", dead.name.c_str(), qualityName(it.quality), it.name.c_str());
+    });
     Critter hero;
     hero.name = "Chosen One";
     hero.faction = f.find("Player");
@@ -391,13 +408,22 @@ int main(int argc, char** argv) {
                 // Captives and the meek (an AI packet with no aggression, nothing in hand: the slavers' slaves) stay out
                 // of the group's ambush.
                 const FalloutAiPacket* own = packets.byNumber(it->second->aiPacket);
-                if (rolled->ambush && person && own && own->aggression == 0 && c.weapon.name == "unarmed")
-                    c.faction = f.find("Settlers");
+                // (the slavers' slaves fight like peasants: an unarmed peasant doesn't join an ambush either).
+                const bool meek = own && (own->aggression == 0 || own->name.find("Peasant") != std::string::npos ||
+                                          own->name.find("Slave") != std::string::npos) &&
+                                  own->name.find("Slaver") == std::string::npos;
+                if (rolled->ambush && person && meek && c.weapon.name == "unarmed") {
+                    // Captives: nobody's side, so neither their captors nor the player shoot them.
+                    int captives = s.factions().find("Captives");
+                    if (captives < 0) captives = s.factions().add("Captives");
+                    c.faction = captives;
+                }
                 c.packet.usesGrenades = c.grenades > 0;
                 c.packet.usesChems = c.chems > 0;
                 if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;
                 if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
-                std::printf("  %s (%s)", c.name.c_str(), grp->name.c_str());
+                std::printf("  %s (%s, %s, level %d%s)", c.name.c_str(), grp->name.c_str(), own ? own->name.c_str() : "?",
+                            c.level, c.faction == s.factions().find("Captives") ? ", a captive" : c.faction == f.find("Settlers") ? ", stays out of it" : "");
                 for (const std::string& t : took) std::printf(" %s;", t.c_str());
                 std::printf("\n");
                 s.add(c);
@@ -406,7 +432,7 @@ int main(int argc, char** argv) {
         }
     }
     // People and the player get along here.
-    f.setStance(f.find("Player"), f.find("Settlers"), Stance::Friendly);
+    s.factions().setStance(f.find("Player"), f.find("Settlers"), Stance::Friendly);
     if (artless) std::printf("  %d critters left out: this copy of the game has no art for them\n", artless);
 
     RenderOptions opt;
@@ -437,6 +463,14 @@ int main(int argc, char** argv) {
             if (!me.fighting() || s.ground().empty() || lootTime > 40.0f) break;
             lootTime += Skirmish::kTick;
             for (const GroundItem& gi : s.pickUp(0)) {
+                if (gi.loot >= 0) {
+                    const LootItem& it = drops[size_t(gi.loot)];
+                    std::printf("the Chosen One picks up [%s] %s (%s, item level %d):", qualityName(it.quality),
+                                it.name.c_str(), it.base.c_str(), it.itemLevel);
+                    for (const std::string& line : it.describe()) std::printf(" %s;", line.c_str());
+                    std::printf("\n");
+                    continue;
+                }
                 const ItemProto* p = items.byPid(gi.pid);
                 const std::string name = p ? p->name : std::to_string(gi.pid);
                 auto same = std::find_if(looted.begin(), looted.end(), [&](const auto& l) { return l.first == name; });

@@ -99,6 +99,58 @@ bool Character::wear(int32_t pid) {
     return true;
 }
 
+bool Character::wieldGear(int index) {
+    if (index < -1 || index >= int(gear_.size())) return false;
+    wieldedGear_ = index;
+    return true;
+}
+
+namespace {
+float damagePerSecond(const Weapon& w) {
+    const float avg = ((w.minDamage + w.maxDamage) * (100 + w.enhancedDamage) / 100.0f + w.addedMin + w.addedMax +
+                       w.energyMin + w.energyMax) /
+                      2.0f;
+    return avg * (w.legendary == int(Property::TwoShot) ? 1.75f : 1.0f) / std::max(0.25f, w.secondsPerAttack);
+}
+}  // namespace
+
+std::string Character::wieldBest(const ItemLibrary& items) {
+    float best = -1;
+    std::string name;
+    const Special sp = special();
+    for (const auto& [pid, n] : inventory_) {
+        const ItemProto* p = items.byPid(pid);
+        if (!p || n <= 0 || p->kind != ItemKind::Weapon || p->weapon.minStrength > sp[Stat::Strength] + 2) continue;
+        if (p->weapon.ammoCapacity == 0 && p->weapon.range1 > 2) continue;  // thrown
+        const float dps = damagePerSecond(weaponFrom(*p));
+        if (dps > best) {
+            best = dps;
+            name = p->name;
+            weapon_ = pid;
+            wieldedGear_ = -1;
+        }
+    }
+    for (size_t k = 0; k < gear_.size(); ++k) {
+        const ItemProto* p = items.byPid(gear_[k].pid);
+        if (!p || p->weapon.minStrength > sp[Stat::Strength] + 2) continue;
+        Weapon w = weaponFrom(*p);
+        applyLoot(gear_[k], &w);
+        const float dps = damagePerSecond(w);
+        if (dps > best) {
+            best = dps;
+            name = gear_[k].name;
+            wieldedGear_ = int(k);
+        }
+    }
+    return name;
+}
+
+int Character::magicFind() const {
+    int mf = magicFindFromLuck(special()[Stat::Luck]);
+    if (wieldedGear_ >= 0) mf += gear_[size_t(wieldedGear_)].value(Property::MagicFind);
+    return mf;
+}
+
 Critter Character::fighting(const ItemLibrary& items) const {
     Critter c;
     c.name = name_;
@@ -132,7 +184,25 @@ Critter Character::fighting(const ItemLibrary& items) const {
         h.object.pid = pid;
         pack.inventory.push_back(h);
     }
+    // A wielded drop: its base's ammunition from the pack, then its affixes.
+    const LootItem* drop = wieldedGear_ >= 0 ? &gear_[size_t(wieldedGear_)] : nullptr;
+    if (drop) {
+        pack.inventory.erase(std::remove_if(pack.inventory.begin(), pack.inventory.end(),
+                                            [&](const MapObject::Held& h) {
+                                                const ItemProto* p = items.byPid(h.object.pid);
+                                                return p && p->kind == ItemKind::Weapon && h.object.pid == weapon_;
+                                            }),
+                             pack.inventory.end());
+        MapObject::Held h;
+        h.quantity = 1;
+        h.object.pid = drop->pid;
+        pack.inventory.push_back(h);
+    }
     equipFromInventory(c, pack, items);
+    if (drop) {
+        applyLoot(*drop, &c.weapon);
+        applyLootToWielder(*drop, &c);
+    }
     // Everything carried goes into the fight's pack (what was left out above too), so it is dropped or kept whole.
     c.inventory.clear();
     for (const auto& [pid, n] : inventory_)
