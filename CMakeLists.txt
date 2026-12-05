@@ -29,6 +29,7 @@ add_library(canaveral_core STATIC
     src/protos.cpp
     src/loadout.cpp
     src/perks.cpp
+    src/aipackets.cpp
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)
@@ -90,6 +91,9 @@ add_test(NAME loadout COMMAND loadout_test)
 add_executable(perks_test tests/perks_test.cpp)
 target_link_libraries(perks_test canaveral_core)
 add_test(NAME perks COMMAND perks_test)
+add_executable(aipackets_test tests/aipackets_test.cpp)
+target_link_libraries(aipackets_test canaveral_core)
+add_test(NAME aipackets COMMAND aipackets_test)
 # Turns every map into level data and checks the axial grid walks like Fallout's hexes: level_check <Fallout folder>
 add_executable(level_check tests/level_check.cpp)
 target_link_libraries(level_check canaveral_core)

@@ -21,6 +21,16 @@ int Skirmish::add(const Critter& c) {
 
 void Skirmish::say(const std::string& s) { log_.push_back({time_, s}); }
 
+void Skirmish::bark(const Critter& c, const MessageRange FalloutAiPacket::*which) {
+    if (!barks_ || c.falloutPacket < 0) return;
+    const FalloutAiPacket* p = barks_->byNumber(c.falloutPacket);
+    if (!p) return;
+    std::uniform_int_distribution<int> d(1, 100);
+    if (d(rng_) > 15) return;  // Fallout's usual chance of a combat line
+    const std::string s = barks_->line(p->*which, rng_);
+    if (!s.empty()) say(c.name + ": \"" + s + "\"");
+}
+
 static void animate(Critter& c, int animation) {
     c.animation = animation;
     c.animationTime = 0;
@@ -170,8 +180,10 @@ void Skirmish::attack(int i, int t) {
                                       (me.weapon.ranged ? me.mods.rangedAttackSeconds : me.mods.meleeAttackSeconds));
     const int chance = chanceToHit(a);
     noise(me.tile, me.weapon.ranged ? NoiseKind::Gunshot : NoiseKind::Melee);
+    bark(me, &FalloutAiPacket::attack);
     if (!rollPercent(chance, rng_)) {
         say(me.name + " misses " + o.name + " (" + std::to_string(chance) + "%)");
+        bark(me, &FalloutAiPacket::miss);
         return;
     }
     DamageInput d;
@@ -202,7 +214,10 @@ void Skirmish::execute(int i, const AiDecision& d) {
             break;
         case AiAction::MoveTo:
         case AiAction::TakeCover: stepToward(i, d.tile, false); break;
-        case AiAction::Flee: stepToward(i, d.tile, true); break;
+        case AiAction::Flee:
+            if (me.animation != 1) bark(me, &FalloutAiPacket::run);
+            stepToward(i, d.tile, true);
+            break;
         case AiAction::Attack:
             if (me.cooldown <= 0 && me.target >= 0) {
                 const int dist = g.distance(g.posOf(me.tile), g.posOf(critters_[me.target].tile));

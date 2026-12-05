@@ -13,6 +13,7 @@
 #include "factions.h"
 #include "level.h"
 #include "lighting.h"
+#include "aipackets.h"
 #include "noise.h"
 #include "perception.h"
 #include "perks.h"
@@ -48,6 +49,7 @@ struct Critter {
     int experienceEarned = 0;  // from its own kills
     int skillBonus = 0;  // training on top of SPECIAL (Fallout's critter prototypes carry their skill levels)
     AiPacket packet;
+    int falloutPacket = -1;  // its Fallout AI packet's number, for its shouted lines
     Modifiers mods;         // its traits and perks (perks.h)
     bool sneaking = false;
     int sneakBonus = 0;     // trained Sneak on top of SPECIAL
@@ -92,6 +94,8 @@ public:
 
     Skirmish(const LevelElevation& level, Factions factions, unsigned seed = 1);
     void setLight(const LightMap* light) { light_ = light; }
+    // Fallout's AI packets with their combat lines: critters shout them now and then as they attack, miss and run.
+    void setBarks(const AiPacketLibrary* barks) { barks_ = barks; }
     int add(const Critter& c);
 
     // Advances one tick.
@@ -119,6 +123,8 @@ private:
     const LevelElevation& level_;
     Factions factions_;
     const LightMap* light_ = nullptr;
+    const AiPacketLibrary* barks_ = nullptr;
+    void bark(const Critter& c, const MessageRange FalloutAiPacket::*which);
     std::vector<Critter> critters_;
     std::vector<float> moveTimer_;
     std::vector<SkirmishEvent> log_;

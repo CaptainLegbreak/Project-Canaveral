@@ -44,6 +44,8 @@ int main(int argc, char** argv) {
     items.load(*master);
     CritterLibrary crits;
     crits.load(*master);
+    AiPacketLibrary packets;
+    packets.load(*master);
     const CritterProto* raiderProto = crits.byName("Raider");
     const CritterProto* enemyProto = crits.byName(argv[4]);
     const ItemProto* pistol = items.byName("10mm Pistol");
@@ -128,6 +130,7 @@ int main(int argc, char** argv) {
     Factions f = Factions::canaveralDefaults();
     Skirmish s(le, f, seed);
     s.setLight(&light);
+    s.setBarks(&packets);
     const int raiderTiles[2] = {start, near[0]};
     const char* raiderNames[2] = {"Raider Jo", "Raider Mag"};
     for (int k = 0; k < 2; ++k) {
@@ -138,8 +141,11 @@ int main(int argc, char** argv) {
         c.weapon = weaponFrom(*pistol, items.byName("10mm JHP"));
         c.weaponArt = pistol->weapon.animation;
         c.skillBonus = raiderProto->skills[int(Skill::SmallGuns)];
+        // How a raider fights, from its own AI packet; it still carries grenades and chems to use.
+        if (const FalloutAiPacket* fp = packets.byNumber(raiderProto->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
+        c.falloutPacket = raiderProto->aiPacket;
         c.packet.usesGrenades = c.packet.usesChems = true;
-        c.packet.preferredRange = 6;
+        c.packet.preferredRange = std::max(c.packet.preferredRange, 6);
         c.stimpaks = c.chems = c.grenades = 1;
         if (const ItemProto* a = items.byName("Leather Armor")) wearArmor(c, *a);
         if (const ItemProto* d = items.byName("Stimpak")) c.stimpak = d->drug;
@@ -152,6 +158,13 @@ int main(int argc, char** argv) {
         c.tile = pack[k];
         c.packet.fleeAtHealthPercent = 20;
         c.packet.callsForHelp = c.packet.fleesWhenOutmatched = false;
+        if (const FalloutAiPacket* fp = packets.byNumber(enemyProto->aiPacket)) {
+            c.packet = toAiPacket(*fp, c.maxHitPoints);
+            c.packet.callsForHelp = false;
+            c.packet.usesGrenades = c.packet.usesChems = false;
+            c.packet.stimpakAtHealthPercent = 0;
+        }
+        c.falloutPacket = enemyProto->aiPacket;
         c.secondsPerHex = 0.25f;
         s.add(c);
     }
