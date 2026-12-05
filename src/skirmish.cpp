@@ -147,7 +147,12 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
         v.hitPoints = 1;
         v.beaten = true;
         animate(v, 20);  // down
-        say(v.name + " is beaten");
+        if (attacker >= 0 && v.experience > 0) {
+            critters_[attacker].experienceEarned += v.experience;
+            say(v.name + " is beaten (" + critters_[attacker].name + " earns " + std::to_string(v.experience) + " XP)");
+        } else {
+            say(v.name + " is beaten");
+        }
         return;
     }
     v.lastAttacker = attacker;

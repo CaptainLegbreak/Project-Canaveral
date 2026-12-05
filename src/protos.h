@@ -111,6 +111,8 @@ public:
     const std::vector<ItemProto>& items() const { return items_; }
     const ItemProto* byPid(int32_t pid) const;
     const ItemProto* byName(const std::string& name) const;  // first with this name (case-insensitive)
+    // A library of given prototypes (tests).
+    static ItemLibrary fromList(std::vector<ItemProto> list);
 
 private:
     std::vector<ItemProto> items_;

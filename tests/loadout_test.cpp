@@ -77,6 +77,31 @@ int main() {
     applyDrug(c, stimpak, rng);
     CHECK(c.hitPoints == 40);  // never past the maximum
 
+    // From what a critter carries on the map.
+    {
+        ItemProto knifeP = knife, pistolP = pistol, jhpP = jhp, leatherP = leather, stimP, fragP = frag;
+        knifeP.pid = 1; pistolP.pid = 2; jhpP.pid = 3; leatherP.pid = 4; stimP.pid = 5; fragP.pid = 6;
+        pistolP.weapon.caliber = jhpP.ammo.caliber = 9;
+        stimP.name = "Stimpak";
+        stimP.kind = ItemKind::Drug;
+        stimP.drug = stimpak;
+        // ItemLibrary is filled from an install; build one by hand here.
+        const ItemLibrary lib = ItemLibrary::fromList({knifeP, pistolP, jhpP, leatherP, stimP, fragP});
+        MapObject raider;
+        for (int pid : {1, 2, 3, 4, 5, 5, 6}) {
+            MapObject::Held h;
+            h.quantity = 1;
+            h.object.pid = pid;
+            raider.inventory.push_back(h);
+        }
+        Critter r;
+        r.special[Stat::Strength] = 5;
+        const auto took = equipFromInventory(r, raider, lib);
+        CHECK(r.weapon.name == "10mm Pistol (10mm JHP)" && r.weapon.ammoMultiplier == 2);
+        CHECK(r.stimpaks == 2 && r.grenades == 1 && r.armorClass == r.special[Stat::Agility] + 15);
+        CHECK(took.size() == 4);
+    }
+
     if (failures) return 1;
     std::printf("loadout: ok\n");
     return 0;

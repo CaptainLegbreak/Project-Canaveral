@@ -114,4 +114,69 @@ Critter critterFrom(const CritterProto& p, const CombatTuning& tuning) {
     return c;
 }
 
+std::vector<std::string> equipFromInventory(Critter& c, const MapObject& placed, const ItemLibrary& items) {
+    std::vector<std::string> took;
+    const ItemProto *bestWeapon = nullptr, *bestArmor = nullptr, *ammo = nullptr;
+    int stims = 0, powder = 0, chems = 0, grenades = 0;
+    const ItemProto *stim = nullptr, *chem = nullptr, *grenade = nullptr;
+    std::vector<std::pair<const ItemProto*, int>> carried;
+    for (const MapObject::Held& h : placed.inventory)
+        if (const ItemProto* p = items.byPid(h.object.pid)) carried.push_back({p, std::max(1, h.quantity)});
+    for (auto& [p, n] : carried) {
+        switch (p->kind) {
+            case ItemKind::Weapon:
+                if (p->weapon.ammoCapacity == 0 && p->weapon.range1 > 2 && p->weapon.damageType == DamageType::Explosion) {
+                    grenades += n;
+                    grenade = p;
+                } else if (p->weapon.minStrength <= c.special[Stat::Strength] + 2 &&
+                           (!bestWeapon || p->weapon.maxDamage + p->weapon.minDamage >
+                                               bestWeapon->weapon.maxDamage + bestWeapon->weapon.minDamage))
+                    bestWeapon = p;
+                break;
+            case ItemKind::Armor:
+                if (!bestArmor || p->armor.armorClass > bestArmor->armor.armorClass) bestArmor = p;
+                break;
+            case ItemKind::Drug:
+                if (p->drug.stats[0] == -2 && p->drug.stats[1] == 35) {  // heals hit points: stimpaks, powder
+                    (p->name.find("owder") != std::string::npos ? powder : stims) += n;
+                    if (!stim || p->drug.immediate[1] > stim->drug.immediate[1]) stim = p;
+                } else if (p->drug.stats[0] >= 0 && p->drug.stats[0] < kStatCount && p->drug.immediate[0] > 0) {
+                    // Combat chems raise a stat (Buffout, Psycho, Jet, Mentats); beer and booze don't count.
+                    chems += n;
+                    chem = p;
+                }
+                break;
+            default: break;
+        }
+    }
+    if (bestWeapon) {
+        for (auto& [p, n] : carried)
+            if (p->kind == ItemKind::Ammo && p->ammo.caliber == bestWeapon->weapon.caliber) ammo = p;
+        c.weapon = weaponFrom(*bestWeapon, ammo);
+        c.weaponArt = bestWeapon->weapon.animation;
+        took.push_back(c.weapon.name);
+    }
+    if (bestArmor) {
+        wearArmor(c, *bestArmor);
+        took.push_back(bestArmor->name);
+    }
+    if (stim) {
+        c.stimpak = stim->drug;
+        c.stimpaks = stims + powder;
+        took.push_back(std::to_string(c.stimpaks) + " x " + stim->name);
+    }
+    if (chem) {
+        c.chem = chem->drug;
+        c.chemName = chem->name;
+        c.chems = chems;
+        took.push_back(std::to_string(chems) + " x " + chem->name);
+    }
+    if (grenade) {
+        c.grenade = weaponFrom(*grenade);
+        c.grenades = grenades;
+        took.push_back(std::to_string(grenades) + " x " + grenade->name);
+    }
+    return took;
+}
+
 }  // namespace canaveral

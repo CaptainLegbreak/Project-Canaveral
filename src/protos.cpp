@@ -159,6 +159,13 @@ bool ItemLibrary::load(DatArchive& dat) {
     return !items_.empty();
 }
 
+ItemLibrary ItemLibrary::fromList(std::vector<ItemProto> list) {
+    ItemLibrary lib;
+    lib.items_ = std::move(list);
+    for (size_t i = 0; i < lib.items_.size(); ++i) lib.byPid_[lib.items_[i].pid] = i;
+    return lib;
+}
+
 const ItemProto* ItemLibrary::byPid(int32_t pid) const {
     auto it = byPid_.find(pid);
     return it == byPid_.end() ? nullptr : &items_[it->second];

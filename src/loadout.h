@@ -5,6 +5,7 @@
 
 #include <random>
 #include <string>
+#include <vector>
 
 #include "protos.h"
 #include "skirmish.h"
@@ -28,5 +29,10 @@ std::string applyDrug(Critter& c, const DrugProto& drug, std::mt19937& rng);
 // A critter from its prototype: SPECIAL, hit points (scaled by CombatTuning's enemyHitPoints for Canaveral's
 // tougher enemies), armour class, threshold and resistance, skills, team, experience; unarmed until given a weapon.
 Critter critterFrom(const CritterProto& p, const CombatTuning& tuning);
+
+// Equips a critter from what it carries on the map (its inventory in the map file): its best weapon (the most damage
+// it can wield, with ammunition it carries), its best armour, and its stimpaks, healing powder, combat drugs and
+// grenades. Returns the names of what it took up.
+std::vector<std::string> equipFromInventory(Critter& c, const MapObject& placed, const ItemLibrary& items);
 
 }  // namespace canaveral

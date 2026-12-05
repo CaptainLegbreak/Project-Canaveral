@@ -2,7 +2,8 @@
 // with their own prototypes' stats and AI packets. Animals, insects and robots are wildlife (hostile); people keep to
 // themselves unless a fight finds them. The player carries a weapon from the install and fights with the same rules.
 // Drawn five times a second around the player with the critters' own animations; frames checked for missing art.
-// Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak] [ambient light]
+// Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak|walk] [ambient light]
+//        [hostile: the map's people are raiders too]
 // "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
 #include "../src/font.h"
@@ -32,6 +33,7 @@ int main(int argc, char** argv) {
     const int seconds = argc > 5 ? std::atoi(argv[5]) : 60;
     const bool sneak = argc > 6 && std::string(argv[6]) == "sneak";
     const int ambient = argc > 7 ? std::atoi(argv[7]) : kLightMax;
+    const bool peopleHostile = argc > 8 && std::string(argv[8]) == "hostile";
     std::vector<uint8_t> b;
     FalloutMap map;
     MapContents contents;
@@ -117,12 +119,25 @@ int main(int argc, char** argv) {
         Critter c = critterFrom(*it->second, CombatTuning{});
         c.tile = o.tile;
         c.facing = static_cast<HexDir>(std::clamp(o.object.rotation, 0, 5));
-        c.faction = it->second->bodyType == 0 ? f.find("Settlers") : f.find("Wildlife");
+        // Children never fight (Fallout's kill type 2): bystanders whatever else is going on.
+        const bool child = it->second->killType == 2;
+        c.faction = child ? f.find("Settlers")
+                    : it->second->bodyType == 0 ? (peopleHostile ? f.find("Raiders") : f.find("Settlers"))
+                                                : f.find("Wildlife");
         if (const FalloutAiPacket* fp = packets.byNumber(it->second->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
         c.falloutPacket = it->second->aiPacket;
         c.packet.callsForHelp = it->second->bodyType == 0;  // ants don't shout
-        c.packet.usesGrenades = c.packet.usesChems = false;
-        c.packet.stimpakAtHealthPercent = 0;
+        // Armed with what it carries on the map.
+        const auto took = equipFromInventory(c, o.object, items);
+        c.packet.usesGrenades = c.grenades > 0;
+        c.packet.usesChems = c.chems > 0;
+        if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;
+        if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
+        if (!took.empty()) {
+            std::printf("  %s carries", c.name.c_str());
+            for (const std::string& t : took) std::printf(" %s;", t.c_str());
+            std::printf("\n");
+        }
         c.wanderRadius = 3;
         s.add(c);
         ++added;
