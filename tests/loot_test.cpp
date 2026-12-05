@@ -135,11 +135,11 @@ int main() {
         {knife, pistol, gun(10, "Hunting Rifle", 8, 20, 40), gun(241, ".223 Pistol", 20, 30, 30),
          gun(397, "YK42B Pulse Rifle", 54, 78, 30), rock, robot, suit(1, "Leather Armor", 15, 2, 25),
          suit(3, "Power Armor", 25, 12, 40), trinket(433, "Mirrored Shades"), trinket(56, "Dog Tags"),
-         trinket(88, "Watch"), trinket(262, "Rubber Boots"), trinket(445, "Sheriff's Badge"), trinket(83, "Key Ring"),
+         trinket(54, "Pip Boy Medical Enhancer"), trinket(262, "Rubber Boots"), trinket(445, "Sheriff's Badge"), trinket(83, "Key Ring"),
          trinket(441, "Blondie's Dog Tags"), trinket(413, "Stables ID Badge")});
     LootTable table;
     table.load(items);
-    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2 && table.accessoryBaseCount() == 6);
+    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2 && table.accessoryBaseCount() == 5);
     std::mt19937 rng(42);
 
     // ---- The tables ----
@@ -152,9 +152,9 @@ int main() {
                                     u.base.find("Jacket") != std::string::npos;
             const bool trinketBase = u.base.find("Shades") != std::string::npos || u.base.find("Tags") != std::string::npos ||
                                      u.base.find("Locket") != std::string::npos || u.base.find("Necklace") != std::string::npos ||
-                                     u.base.find("Watch") != std::string::npos || u.base.find("Boots") != std::string::npos ||
+                                     u.base.find("Pip Boy") != std::string::npos || u.base.find("Boots") != std::string::npos ||
                                      u.base.find("Badge") != std::string::npos || u.base.find("Ring") != std::string::npos ||
-                                     u.base.find("Pip Boy") != std::string::npos || u.base.find("Gloves") != std::string::npos ||
+                                     u.base.find("Watch") != std::string::npos || u.base.find("Gloves") != std::string::npos ||
                                      u.base.find("Talisman") != std::string::npos || u.base.find("Pin") != std::string::npos;
             (trinketBase ? trinkets : armourBase ? armours : weapons)++;
             ++games[u.source];

@@ -27,7 +27,7 @@ bool lootable(const ItemProto& p) {
     if (p.hidden()) return false;
     if (const int acc = LootTable::accessorySlot(p)) {
         // The named ones (Blondie's Dog Tags, Anna's Gold Locket, Cornelius' Gold Watch) only come as uniques.
-        static const char* kPlain[] = {"Mirrored Shades", "Spectacles", "Dog Tags", "Gold Locket", "Necklace", "Watch",
+        static const char* kPlain[] = {"Mirrored Shades", "Spectacles", "Dog Tags", "Gold Locket", "Necklace",
                                        "Boxing Gloves", "Plated Boxing Gloves", "Rubber Boots", "Sheriff's Badge",
                                        "COC Badge", "Talisman", "Ranger Pin", "Key Ring"};
         for (const char* n : kPlain)
@@ -197,7 +197,7 @@ int LootTable::accessorySlot(const ItemProto& p) {
     auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
     if (has("Shades") || has("Glasses") || has("Spectacles") || has("Hat") || has("Helmet")) return kHead;
     if (has("Dog Tags") || has("Locket") || has("Necklace")) return kNeck;
-    if (has("Watch") || n == "Pip Boy Lingual Enhancer" || n == "Pip Boy Medical Enhancer") return kHand;
+    if (n == "Cornelius' Gold Watch" || n == "Pip Boy Lingual Enhancer" || n == "Pip Boy Medical Enhancer") return kHand;
     if (has("Boots")) return kFeet;
     if (n == "Key Ring") return kRing;
     if (n == "Talisman" || n == "Ranger Pin") return kCharm;

@@ -153,6 +153,9 @@ target_link_libraries(map_scripts canaveral_core)
 # Fallout 2's random encounter tables from your install: encounter_check <Fallout 2 folder> [table]
 add_executable(encounter_check tests/encounter_check.cpp)
 target_link_libraries(encounter_check canaveral_core)
+# Item cards for rolled drops with their inventory icons: loot_cards <Fallout 2 folder> <out.ppm> [level] [seed] [count] [kind]
+add_executable(loot_cards tests/loot_cards.cpp)
+target_link_libraries(loot_cards canaveral_core)
 # The loot catalogue: loot_catalog > docs/CANAVERAL_LOOT.md
 add_executable(loot_catalog tests/loot_catalog.cpp)
 target_link_libraries(loot_catalog canaveral_core)
