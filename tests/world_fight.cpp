@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     EncounterContext ectx;
     ectx.playerLevel = 4;
     std::vector<int> globals;
-    std::mt19937 erng(11);
+    std::mt19937 erng(argc > 10 ? unsigned(std::atoi(argv[10])) : 11u);  // [encounter seed] after the radius
     if (mapName.compare(0, 4, "enc:") == 0) {
         if (master->read("DATA\\VAULT13.GAM", &b))
             for (const auto& [name, value] : parseGameVariables(std::string(b.begin(), b.end()))) globals.push_back(value);
@@ -234,13 +234,34 @@ int main(int argc, char** argv) {
             if (!grp) continue;
             const int n = std::uniform_int_distribution<int>(part.minCount, std::max(part.minCount, part.maxCount))(erng);
             const auto who = encounters.roll(*grp, n, erng, [&](const std::string& c) { return conditionHolds(c, ectx, erng); });
-            std::vector<SpawnedCritter> living;
+            std::vector<SpawnedCritter> living, dead;
             for (const SpawnedCritter& sc : who)
-                if (!sc.dead && (uint32_t(sc.pid) >> 24) == 1) living.push_back(sc);
+                if ((uint32_t(sc.pid) >> 24) == 1) (sc.dead ? dead : living).push_back(sc);
             // Perception sets how far off they are first seen (Fallout's default distance).
             const int distance = grp->distance > 0 ? grp->distance : std::max(4, hero.special[Stat::Perception] + 2);
             auto freeHex = [&](int t) { return open(t) && std::find(taken.begin(), taken.end(), t) == taken.end(); };
             const auto tiles = placeGroup(*grp, int(living.size()), hero.tile, distance, freeHex, erng);
+            // The dead the group left behind lie where the line says (or a little further out), with what they
+            // carried on the ground beside them.
+            for (const SpawnedCritter& sc : dead) {
+                auto it = byPid.find(sc.pid);
+                if (it == byPid.end()) continue;
+                EncounterGroup one;
+                const int away = sc.distance > 0 ? sc.distance : distance + 3;
+                const auto at = placeGroup(one, 1, hero.tile, away, freeHex, erng);
+                if (at.empty()) continue;
+                Critter c = critterFrom(*it->second, CombatTuning{});
+                if (!r.objectArt(c.fid)) continue;
+                c.tile = at[0];
+                taken.push_back(c.tile);
+                c.hitPoints = 0;
+                c.faction = f.find("Settlers");
+                c.animation = 20;  // lying where it fell
+                c.animationTime = 100;
+                s.add(c);
+                for (const auto& [pid, count] : sc.items) s.ground().push_back({c.tile, pid, count});
+                std::printf("  a dead %s (%s)\n", c.name.c_str(), grp->name.c_str());
+            }
             for (size_t k = 0; k < tiles.size() && k < living.size(); ++k) {
                 taken.push_back(tiles[k]);
                 auto it = byPid.find(living[k].pid);
