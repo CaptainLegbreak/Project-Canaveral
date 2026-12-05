@@ -105,7 +105,7 @@ int main() {
         c.take(hard);
         CHECK(c.wieldBest(items) == "Hardened 10mm Pistol of the Wastes" && c.wieldedGear() == 0);
         const Critter f2 = c.fighting(items);
-        CHECK(f2.weapon.enhancedDamage == 150 && f2.weapon.quality == "Magic" && f2.maxHitPoints == c.maxHitPoints() + 10);
+        CHECK(f2.weapon.loot[Property::EnhancedDamage] == 150 && f2.weapon.quality == "Magic" && f2.maxHitPoints == c.maxHitPoints() + 10);
         CHECK(f2.inventory.count(1) == 1);  // the plain pistol stays in the pack
     }
     if (failures) return 1;

@@ -59,6 +59,10 @@ public:
     void take(const LootItem& item) { gear_.push_back(item); }
     bool wieldGear(int index);  // -1: back to the plain weapon_
     int wieldedGear() const { return wieldedGear_; }
+    bool wearGear(int index);   // a dropped armour; -1: back to the plain armor_
+    int wornGear() const { return wornGear_; }
+    // Wears the carried armour (plain or dropped) with the most Armor Class once its affixes count. Returns its name.
+    std::string wearBest(const ItemLibrary& items);
     // Picks the carried weapon (plain or dropped) that deals the most damage per second against nobody in particular
     // (average damage with its affixes, divided by its attack time) and wields it. Returns its name.
     std::string wieldBest(const ItemLibrary& items);
@@ -82,7 +86,7 @@ private:
     std::map<int32_t, int> inventory_;
     int32_t weapon_ = -1, armor_ = -1;
     std::vector<LootItem> gear_;
-    int wieldedGear_ = -1;
+    int wieldedGear_ = -1, wornGear_ = -1;
 };
 
 }  // namespace canaveral

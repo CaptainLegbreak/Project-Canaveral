@@ -104,6 +104,7 @@ Critter critterFrom(const CritterProto& p, const CombatTuning& tuning) {
     c.resistance = p.resistance;
     c.experience = p.experience;
     c.level = monsterLevel(p.experience);
+    c.kind = creatureKindFromKillType(p.killType);
     c.fid = p.fid;
     // Its unarmed attack, with the prototype's melee damage and its unarmed skill on top of SPECIAL's.
     c.weapon = Weapon{};

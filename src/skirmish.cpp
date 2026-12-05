@@ -139,7 +139,8 @@ void Skirmish::stepToward(int i, int tile, bool away) {
     me.fromTile = me.tile;
     me.stepLeft = me.secondsPerHex;
     me.tile = next;
-    moveTimer_[i] = me.secondsPerHex;
+    me.lastMoved = time_;
+    moveTimer_[i] = me.secondsPerHex * (me.slowSeconds > 0 ? 2.0f : 1.0f);
     if (me.animation != 1) animate(me, 1);
     NoiseKind step = away ? NoiseKind::Run : NoiseKind::Step;
     if (me.sneaking && (!away || me.mods.silentRunning)) step = NoiseKind::SneakStep;
@@ -149,6 +150,17 @@ void Skirmish::stepToward(int i, int tile, bool away) {
 void Skirmish::hurt(int victim, int attacker, int damage) {
     Critter& v = critters_[victim];
     v.hitPoints -= damage;
+    // Life Saving and Auto Stim (Fallout 76 armour): once a fight each.
+    if (v.hitPoints <= 0 && v.gear[Property::LifeSaving] && !v.lifeSavingUsed && !nonLethal_) {
+        v.lifeSavingUsed = true;
+        v.hitPoints = std::max(1, v.maxHitPoints * v.gear[Property::LifeSaving] / 100);
+        say("  " + v.name + "'s armour saves a life");
+    }
+    if (v.hitPoints > 0 && v.hitPoints * 4 < v.maxHitPoints && v.gear[Property::AutoStim] && !v.autoStimUsed) {
+        v.autoStimUsed = true;
+        v.hitPoints = std::min(v.maxHitPoints, v.hitPoints + v.maxHitPoints * v.gear[Property::AutoStim] / 100);
+        say("  " + v.name + "'s armour injects a stimpak");
+    }
     if (nonLethal_ && v.hitPoints <= 0) {
         v.hitPoints = 1;
         v.beaten = true;
@@ -168,7 +180,8 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
     if (v.alive()) {
         if (attacker >= 0) v.meter.alarm(critters_[attacker].tile);
         if (staggers(tuning_, damage, v.maxHitPoints)) {
-            v.stagger = tuning_.staggerSeconds;
+            // Faster hit recovery shortens it (Diablo II's FHR).
+            v.stagger = tuning_.staggerSeconds * (100 - std::clamp(v.gear[Property::FasterHitRecovery], 0, 80)) / 100.0f;
             animate(v, 14);  // hit from the front
         }
     } else {
@@ -178,6 +191,12 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
             if (n > 0) ground_.push_back({v.tile, pid, n});
         v.inventory.clear();
         if (onDeath_) onDeath_(*this, v, attacker);
+        // Life after each kill.
+        if (attacker >= 0 && attacker != victim) {
+            Critter& k = critters_[size_t(attacker)];
+            const int heal = k.weapon.loot[Property::LifeAfterKill] + k.gear[Property::LifeAfterKill];
+            if (heal > 0 && k.alive()) k.hitPoints = std::min(k.maxHitPoints, k.hitPoints + heal);
+        }
         if (attacker >= 0 && v.experience > 0 && factions_.hostile(critters_[attacker].faction, v.faction) &&
             critters_[attacker].faction != v.faction) {
             critters_[attacker].experienceEarned += v.experience;
@@ -188,31 +207,104 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
     }
 }
 
+namespace {
+using P = Property;
+
+// Fallout's kill types to the kinds gear names.
+P vsProperty(CreatureKind k) {
+    switch (k) {
+        case CreatureKind::Human: return P::VsHumans;
+        case CreatureKind::Mutant: return P::VsMutants;
+        case CreatureKind::Ghoul: return P::VsGhouls;
+        case CreatureKind::Robot: return P::VsRobots;
+        case CreatureKind::Animal: return P::VsAnimals;
+        case CreatureKind::Insect: return P::VsInsects;
+        case CreatureKind::Alien: return P::VsAliens;
+        case CreatureKind::Plant: break;
+    }
+    return P::Count;
+}
+P reduceProperty(CreatureKind k) {
+    const P v = vsProperty(k);
+    return v == P::Count ? P::Count : P(int(P::ReduceVsHumans) + (int(v) - int(P::VsHumans)));
+}
+int gearValue(const LootStats& s, P p) { return p == P::Count ? 0 : s[p]; }
+}  // namespace
+
+CreatureKind creatureKindFromKillType(int killType) {
+    switch (killType) {
+        case 0: case 1: case 2: return CreatureKind::Human;          // men, women, children
+        case 3: case 8: case 9: return CreatureKind::Mutant;         // super mutants, floaters, centaurs
+        case 4: return CreatureKind::Ghoul;
+        case 10: return CreatureKind::Robot;
+        case 6: case 12: case 17: return CreatureKind::Insect;       // radscorpions, mantises, ants
+        case 16: return CreatureKind::Alien;                         // wanamingos
+        case 14: return CreatureKind::Plant;
+        default: return CreatureKind::Animal;                        // brahmin, rats, dogs, deathclaws, geckos
+    }
+}
+
+int Skirmish::rollRange(int lo, int hi) { return std::uniform_int_distribution<int>(std::min(lo, hi), std::max(lo, hi))(rng_); }
+
+// The target's armour against a hit, after its threshold and resistance: Diablo II's damage reduced, Fallout 4's
+// legendary armour (less from a kind of attacker, while moving or still, at low life, in the dark).
+int Skirmish::mitigate(int victim, int attacker, int dmg) {
+    Critter& v = critters_[size_t(victim)];
+    if (dmg <= 0) return 0;
+    const LootStats& gs = v.gear;
+    int pct = 0;
+    if (attacker >= 0) pct += gearValue(gs, reduceProperty(critters_[size_t(attacker)].kind));
+    const bool moving = time_ - v.lastMoved < 0.6f;
+    pct += moving ? gs[P::Cavaliers] : gs[P::Sentinels];
+    const float life = v.maxHitPoints > 0 ? float(std::max(0, v.hitPoints)) / v.maxHitPoints : 1.0f;
+    pct += int(gs[P::Bolstering] * (1.0f - life)) + int(gs[P::Vanguards] * life);
+    if (life <= 0.2f) pct += gs[P::Martyrs];
+    if (light_ && light_->at(v.tile) < kLightMax / 2) pct += gs[P::NocturnalArmor];
+    dmg = dmg * (100 - std::clamp(pct, 0, 75)) / 100;
+    return std::max(dmg > 0 ? 1 : 0, dmg - gs[P::DamageReduced]);
+}
+
+// A bleed, burn or poison: the damage spread over `seconds`, adding to what is already running.
+void Skirmish::afflict(int victim, int damage, float seconds) {
+    if (damage <= 0 || seconds <= 0) return;
+    Critter& v = critters_[size_t(victim)];
+    v.dotPerSecond = (v.dotPerSecond * v.dotSeconds + damage) / std::max(seconds, v.dotSeconds);
+    v.dotSeconds = std::max(seconds, v.dotSeconds);
+}
+
 void Skirmish::attack(int i, int t) {
     Critter& me = critters_[i];
     Critter& o = critters_[t];
     HexGrid g;
+    const LootStats& wl = me.weapon.loot;  // the weapon's affixes and legendary effect (loot.h)
     AttackInput a;
     a.skill = baseSkill(me.weapon.skill, me.special) + me.skillBonus + me.training[size_t(me.weapon.skill)] +
-              me.mods.allSkills;
+              me.mods.allSkills + wl[P::WeaponSkill];
     a.strengthShortfall = me.weapon.minStrength - me.special[Stat::Strength];
     a.ranged = me.weapon.ranged;
     a.perception = me.special[Stat::Perception] + me.mods.perceptionForRange;
     a.distance = g.distance(g.posOf(me.tile), g.posOf(o.tile));
-    a.targetArmorClass = std::max(0, o.armorClass + o.mods.armorClass);
-    a.weaponAccuracy = me.weapon.attackRatingPercent / 5;  // Fallout's rules: a loot weapon's accuracy
+    // Armor Class, with Unyielding's at low life.
+    int targetAc = std::max(0, o.armorClass + o.mods.armorClass);
+    if (o.hitPoints * 5 <= o.maxHitPoints) targetAc += o.gear[P::Unyielding];
+    a.targetArmorClass = wl[P::IgnoreDefense] ? 0 : targetAc;
+    const int arPercent = wl[P::AttackRating] - (wl[P::Violent] ? 25 : 0);
+    a.weaponAccuracy = arPercent / 5;  // Fallout's rules: a loot weapon's accuracy
     if (light_) a.light = light_->at(o.tile);
     me.facing = g.direction(g.posOf(me.tile), g.posOf(o.tile));
     animate(me, me.weapon.ranged && me.weapon.animationCode ? 45 : 16);  // fire, or punch and bite
     me.cooldown = std::max(0.25f, me.weapon.secondsPerAttack +
                                       (me.weapon.ranged ? me.mods.rangedAttackSeconds : me.mods.meleeAttackSeconds));
+    // Speed from what is worn (Powered armour, a wielder's bonus); slowed critters attack at half speed.
+    if (me.gear[P::AttackSpeed]) me.cooldown /= std::max(0.25f, 1.0f + me.gear[P::AttackSpeed] / 100.0f);
+    if (me.slowSeconds > 0) me.cooldown *= 1.5f;
     const bool monster = balance().rules == Rules::Diablo2 && !me.character;
     if (monster) me.cooldown *= balance().monsterAttackPercent / 100.0f;
     // Diablo II's to-hit (balance.h), or Fallout 2's.
     const int chance =
         balance().rules == Rules::Diablo2
             ? diabloHitChance(attackRating(a.skill - 20 * std::max(0, a.strengthShortfall), me.level) *
-                                  (100 + me.weapon.attackRatingPercent) / 100,
+                                  std::max(10, 100 + arPercent) / 100,
                               defenseRating(a.targetArmorClass, o.level), me.level, o.level)
             : chanceToHit(a);
     noise(me.tile, me.weapon.ranged ? NoiseKind::Gunshot : NoiseKind::Melee);
@@ -220,12 +312,25 @@ void Skirmish::attack(int i, int t) {
     if (!rollPercent(chance, rng_)) {
         say(me.name + " misses " + o.name + " (" + std::to_string(chance) + "%)");
         bark(me, &FalloutAiPacket::miss);
+        if (me.furiousTarget == t) me.furiousStacks = 0;
         return;
     }
+    // Damage percent from the weapon: enhanced damage, against the target's kind, and the legendary effects that
+    // depend on the moment (Bloodied, Berserker's, Nocturnal, Furious, Executioner's, Instigating).
+    int edPercent = wl[P::EnhancedDamage] + gearValue(wl, vsProperty(o.kind)) + wl[P::Violent];
+    const float myLife = me.maxHitPoints > 0 ? float(std::max(0, me.hitPoints)) / me.maxHitPoints : 1.0f;
+    edPercent += int(wl[P::Bloodied] * (1.0f - myLife));
+    if (wl[P::Berserkers] && me.resistance[0] + me.mods.resistance[0] < 10) edPercent += wl[P::Berserkers];
+    if (wl[P::Nocturnal] && light_) edPercent += int(wl[P::Nocturnal] * (1.0f - float(light_->at(me.tile)) / kLightMax));
+    if (wl[P::Furious]) {
+        me.furiousStacks = me.furiousTarget == t ? std::min(6, me.furiousStacks + 1) : 0;
+        me.furiousTarget = t;
+        edPercent += wl[P::Furious] * me.furiousStacks;
+    }
+    if (wl[P::Executioners] && o.hitPoints * 3 < o.maxHitPoints) edPercent += wl[P::Executioners];
     DamageInput d;
-    // A dropped weapon's enhanced and added damage (loot.h).
-    d.minDamage = me.weapon.minDamage * (100 + me.weapon.enhancedDamage) / 100 + me.weapon.addedMin;
-    d.maxDamage = std::max(d.minDamage, me.weapon.maxDamage * (100 + me.weapon.enhancedDamage) / 100 + me.weapon.addedMax);
+    d.minDamage = me.weapon.minDamage * (100 + edPercent) / 100 + wl.lo[size_t(P::AddedDamage)];
+    d.maxDamage = std::max(d.minDamage, me.weapon.maxDamage * (100 + edPercent) / 100 + wl.hi[size_t(P::AddedDamage)]);
     d.bonus = me.weapon.ranged ? me.mods.bonusRangedDamage : derive(me.special).meleeDamage + me.mods.bonusMeleeDamage;
     const int type = int(me.weapon.damageType);
     d.threshold = o.threshold[type];
@@ -233,41 +338,94 @@ void Skirmish::attack(int i, int t) {
     d.ammoMultiplier = me.weapon.ammoMultiplier;
     d.ammoDivisor = me.weapon.ammoDivisor;
     d.ammoResistanceModifier = me.weapon.ammoResistance;
-    const int legendary = me.weapon.legendary;
-    if (legendary == int(Property::Penetrating)) d.resistance = d.resistance * (100 - me.weapon.legendaryMin) / 100;
+    const int penetrate = wl[P::Penetrating];
+    if (penetrate) d.resistance = d.resistance * (100 - std::min(100, penetrate)) / 100;
     const bool crit =
         (!monster || balance().monsterCriticals) &&
-        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance + me.weapon.criticalChance,
+        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance + wl[P::CriticalChance],
                                    BodyPart::Uncalled),
                     rng_);
-    if (crit) d.criticalMultiplier = std::max(2, 4 + me.mods.criticalMultiplierHalves);
+    if (crit) d.criticalMultiplier = std::max(2, 4 + me.mods.criticalMultiplierHalves) * (wl[P::LuckyCrits] ? 2 : 1);
     int dmg = rollDamage(d, rng_);
-    // The legendary effects that change the hit itself.
-    if (legendary == int(Property::TwoShot)) dmg += rollDamage(d, rng_) * me.weapon.legendaryMin / 100;
-    if (legendary == int(Property::Instigating) && o.hitPoints >= o.maxHitPoints) dmg *= 2;
-    if (legendary == int(Property::Executioners) && o.hitPoints * 3 < o.maxHitPoints) dmg = dmg * 3 / 2;
-    // Added energy damage, through the target's own threshold and resistance for that kind.
-    if (me.weapon.energyMax > 0) {
-        const int et = int(me.weapon.energyType);
-        const int raw = std::uniform_int_distribution<int>(me.weapon.energyMin, me.weapon.energyMax)(rng_);
-        dmg += std::max(0, raw - o.threshold[et]) * (100 - std::clamp(o.resistance[et] + o.mods.resistance[et], 0, 90)) / 100;
-    }
+    if (wl[P::TwoShot]) dmg += rollDamage(d, rng_) * wl[P::TwoShot] / 100;
+    if (wl[P::Instigating] && o.hitPoints >= o.maxHitPoints) dmg *= 2;
+    if (wl[P::DeadlyStrike] && rollPercent(wl[P::DeadlyStrike], rng_)) dmg *= 2;
+    // Added energy damage, each through the target's own threshold and resistance for that kind (EMP harms only
+    // robots, as in Fallout).
+    auto energy = [&](P prop, DamageType kind) {
+        const int hi = wl.hi[size_t(prop)];
+        if (hi <= 0) return 0;
+        if (kind == DamageType::Emp && o.kind != CreatureKind::Robot) return 0;
+        const int et = int(kind);
+        const int raw = rollRange(wl.lo[size_t(prop)], hi);
+        int res = o.resistance[et] + o.mods.resistance[et];
+        if (penetrate) res = res * (100 - std::min(100, penetrate)) / 100;
+        return std::max(0, raw - o.threshold[et]) * (100 - std::clamp(res, 0, 90)) / 100;
+    };
+    dmg += energy(P::FireDamage, DamageType::Fire) + energy(P::ElectricalDamage, DamageType::Electrical) +
+           energy(P::PlasmaDamage, DamageType::Plasma) + energy(P::LaserDamage, DamageType::Laser) +
+           energy(P::EmpDamage, DamageType::Emp);
     dmg = dmg * me.mods.damagePercent / 100;
     if (monster) dmg = std::max(dmg > 0 ? 1 : 0, dmg * balance().monsterDamagePercent / 100);
+    dmg = mitigate(t, i, dmg);
+    // Crushing blow: a quarter of a monster's remaining life (a tenth of a character's), on top.
+    if (wl[P::CrushingBlow] && rollPercent(wl[P::CrushingBlow], rng_) && o.hitPoints > 0) {
+        const int crush = std::max(1, o.hitPoints / (o.character ? 10 : 4));
+        dmg += crush;
+        say("  a crushing blow");
+    }
     say(me.name + (crit ? " critically hits " : " hits ") + o.name + " for " + std::to_string(dmg));
+    const int targetTile = o.tile;
+    const bool melee = !me.weapon.ranged;
     hurt(t, i, dmg);
-    // Life leech and Vampire's: the attacker heals part of what it dealt.
-    const int leech = me.weapon.lifeLeech + (legendary == int(Property::Vampires) ? me.weapon.legendaryMin : 0);
+    // What lingers: open wounds and Wounding bleed, Incendiary burns, poison and radiation.
+    if (o.alive()) {
+        if (wl[P::OpenWounds] && rollPercent(wl[P::OpenWounds], rng_)) afflict(t, std::max(2, dmg * 4 / 10), 4.0f);
+        if (wl[P::Wounding]) afflict(t, wl[P::Wounding], 5.0f);
+        if (wl[P::Incendiary]) afflict(t, wl[P::Incendiary], 3.0f);
+        if (wl[P::Irradiated] && o.kind != CreatureKind::Robot) afflict(t, wl[P::Irradiated], 5.0f);
+        if (wl.hi[size_t(P::PoisonDamage)] > 0 && o.kind != CreatureKind::Robot) {
+            const int poison = rollRange(wl.lo[size_t(P::PoisonDamage)], wl.hi[size_t(P::PoisonDamage)]);
+            afflict(t, poison * (100 - std::clamp(o.gear[P::PoisonResist], 0, 90)) / 100, 4.0f);
+        }
+        // Control: slowed (frost, Kneecapper), frightened, staggered, knocked back.
+        if (wl[P::Slow] && rollPercent(wl[P::Slow], rng_)) o.slowSeconds = 3.0f;
+        if (wl[P::Fear] && rollPercent(wl[P::Fear], rng_) && !o.character) o.fearSeconds = 3.0f;
+        if (wl[P::Staggering] && rollPercent(wl[P::Staggering], rng_)) {
+            o.stagger = std::max(o.stagger, tuning_.staggerSeconds);
+            animate(o, 14);
+        }
+        if (wl[P::Knockback] && rollPercent(wl[P::Knockback], rng_)) {
+            const HexDir away = g.direction(g.posOf(me.tile), g.posOf(o.tile));
+            const HexPos p = g.neighbor(g.posOf(o.tile), away);
+            if (g.contains(p) && !(level_.block[size_t(g.tileOf(p))] & kBlockMove) && !occupied(g.tileOf(p), t)) {
+                o.fromTile = o.tile;
+                o.tile = g.tileOf(p);
+                o.stepLeft = 0.15f;
+                say("  " + o.name + " is knocked back");
+            }
+        }
+    }
+    // The defender's armour answers a melee attacker: thorns, Punishing, Duelist's.
+    if (melee && me.alive() && dmg > 0) {
+        const int thorns = o.gear[P::Thorns] + dmg * o.gear[P::Punishing] / 100;
+        if (thorns > 0) {
+            say("  " + me.name + " takes " + std::to_string(thorns) + " from " + o.name + "'s armour");
+            hurt(i, t, thorns);
+        }
+        if (o.gear[P::Duelists] && me.alive() && rollPercent(o.gear[P::Duelists], rng_)) me.stagger = tuning_.staggerSeconds;
+    }
+    // Life stolen, Vampire's, and the hit's burst.
+    const int leech = wl[P::LifeLeech] + wl[P::Vampires] + me.gear[P::LifeLeech];
     if (leech > 0 && dmg > 0 && me.alive()) me.hitPoints = std::min(me.maxHitPoints, me.hitPoints + std::max(1, dmg * leech / 100));
-    // Explosive: the hit bursts on everyone next to where it landed.
-    if (legendary == int(Property::Explosive) && dmg > 0) {
-        const int at = o.tile;
+    if (wl.hi[size_t(P::Explosive)] > 0 && dmg > 0) {
         for (size_t j = 0; j < critters_.size(); ++j) {
             Critter& n = critters_[j];
-            if (!n.alive() || n.escaped() || int(j) == i || g.distance(g.posOf(n.tile), g.posOf(at)) > 1) continue;
+            if (!n.alive() || n.escaped() || int(j) == i || g.distance(g.posOf(n.tile), g.posOf(targetTile)) > 1) continue;
+            if (n.faction == me.faction) continue;  // the burst spares friends
             const int et = int(DamageType::Explosion);
-            const int raw = std::uniform_int_distribution<int>(me.weapon.legendaryMin, std::max(me.weapon.legendaryMin, me.weapon.legendaryMax))(rng_);
-            const int burst = std::max(0, raw - n.threshold[et]) * (100 - std::clamp(n.resistance[et], 0, 90)) / 100;
+            const int raw = rollRange(wl.lo[size_t(P::Explosive)], wl.hi[size_t(P::Explosive)]);
+            const int burst = mitigate(int(j), i, std::max(0, raw - n.threshold[et]) * (100 - std::clamp(n.resistance[et], 0, 90)) / 100);
             if (burst <= 0) continue;
             say("  the burst hits " + n.name + " for " + std::to_string(burst));
             hurt(int(j), i, burst);
@@ -400,6 +558,13 @@ void Skirmish::act(int i) {
         return;
     }
     AiDecision d = decide(me.packet, s);
+    // Frightened (a weapon's "the target flees"): it runs from whoever it is fighting for a while.
+    if (me.fearSeconds > 0 && hasTarget) {
+        d.mode = AiMode::Flee;
+        d.action = AiAction::Flee;
+        d.tile = s.targetTile;
+        d.telegraphSeconds = 0;
+    }
     // A companion's place: "stay" never moves; "stay close" comes back to the leader when it strays more than three
     // hexes (and fights only from there); out of a fight it follows the leader instead of wandering.
     const int lead = me.packet.leader;
@@ -484,6 +649,23 @@ std::vector<GroundItem> Skirmish::pickUp(int i) {
 void Skirmish::step() {
     for (size_t i = 0; i < critters_.size(); ++i) {
         Critter& c = critters_[i];
+        // Gear's running effects: bleeding and burning, regeneration, slows and fear wearing off.
+        if (c.alive() && !c.escaped()) {
+            if (c.dotSeconds > 0) {
+                c.dotSeconds -= kTick;
+                c.regenCarry -= c.dotPerSecond * kTick;
+            }
+            const int regen = c.gear[Property::LifeRegen] + c.gear[Property::Regenerating];
+            if (regen > 0 && c.fighting()) c.regenCarry += regen / 5.0f * kTick;
+            if (c.regenCarry >= 1.0f || c.regenCarry <= -1.0f) {
+                const int whole = int(c.regenCarry);
+                c.regenCarry -= float(whole);
+                if (whole > 0) c.hitPoints = std::min(c.maxHitPoints, c.hitPoints + whole);
+                else hurt(int(i), c.lastAttacker, -whole);
+            }
+            c.slowSeconds = std::max(0.0f, c.slowSeconds - kTick);
+            c.fearSeconds = std::max(0.0f, c.fearSeconds - kTick);
+        }
         c.animationTime += kTick;
         c.stepLeft = std::max(0.0f, c.stepLeft - kTick);
         // Back to standing when a move has played out and it isn't walking on.

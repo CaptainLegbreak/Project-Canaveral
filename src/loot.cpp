@@ -10,96 +10,21 @@ namespace {
 
 using P = Property;
 
-// An affix: its name, the property it gives, the item level it needs, and its roll. A weapon takes at most one affix
-// per group (one damage prefix, one life suffix, ...).
-struct Affix {
-    const char* name;
-    bool prefix;
-    P property;
-    int level;
-    int lo, hi;           // the value's range (one-number properties)
-    int dlo = 0, dhi = 0; // damage ranges: the minimum rolls lo..hi, the maximum dlo..dhi
-    int group;
-    bool rangedOnly = false;
-};
-
-// clang-format off
-const std::vector<Affix>& affixes() {
-    static const std::vector<Affix> list = {
-        // Prefixes: damage, accuracy, speed, added damage, energy.
-        {"Sturdy",          true,  P::EnhancedDamage, 1,  10, 20, 0, 0, 1},
-        {"Hardened",        true,  P::EnhancedDamage, 6,  21, 35, 0, 0, 1},
-        {"Reinforced",      true,  P::EnhancedDamage, 12, 36, 50, 0, 0, 1},
-        {"Masterwork",      true,  P::EnhancedDamage, 20, 60, 80, 0, 0, 1},
-        {"Pre-War",         true,  P::EnhancedDamage, 30, 81, 100, 0, 0, 1},
-        {"Calibrated",      true,  P::AttackRating,   1,  10, 20, 0, 0, 2},
-        {"Scoped",          true,  P::AttackRating,   8,  21, 35, 0, 0, 2, true},
-        {"Precision",       true,  P::AttackRating,   16, 36, 50, 0, 0, 2},
-        {"Oiled",           true,  P::AttackSpeed,    1,  10, 10, 0, 0, 3},
-        {"Rapid",           true,  P::AttackSpeed,    10, 20, 20, 0, 0, 3},
-        {"Hair-Trigger",    true,  P::AttackSpeed,    20, 30, 30, 0, 0, 3},
-        {"Heavy",           true,  P::AddedDamage,    1,  1, 2, 2, 4, 4},
-        {"Brutal",          true,  P::AddedDamage,    10, 3, 5, 6, 10, 4},
-        {"Savage",          true,  P::AddedDamage,    20, 6, 9, 12, 18, 4},
-        {"Incendiary",      true,  P::FireDamage,     3,  1, 3, 4, 8, 5},
-        {"Napalm",          true,  P::FireDamage,     15, 6, 10, 14, 24, 5},
-        {"Electrified",     true,  P::ElectricalDamage, 5, 1, 2, 6, 12, 5},
-        {"Tesla",           true,  P::ElectricalDamage, 18, 2, 6, 20, 36, 5},
-        {"Plasma-charged",  true,  P::PlasmaDamage,   8,  4, 6, 8, 14, 5},
-        {"Overcharged",     true,  P::PlasmaDamage,   22, 10, 16, 22, 34, 5},
-        // Suffixes: life, leech, criticals, SPECIAL, reach, finding.
-        {"of the Wastes",       false, P::Life,           1,  5, 15, 0, 0, 10},
-        {"of the Survivor",     false, P::Life,           10, 16, 30, 0, 0, 10},
-        {"of the Lone Wanderer",false, P::Life,           20, 31, 50, 0, 0, 10},
-        {"of Leeching",         false, P::LifeLeech,      6,  3, 5, 0, 0, 11},
-        {"of the Ghoul",        false, P::LifeLeech,      16, 6, 9, 0, 0, 11},
-        {"of Luck",             false, P::CriticalChance, 1,  3, 5, 0, 0, 12},
-        {"of Fortune",          false, P::CriticalChance, 12, 6, 10, 0, 0, 12},
-        {"of Strength",         false, P::Strength,       4,  1, 1, 0, 0, 13},
-        {"of the Brahmin",      false, P::Strength,       18, 2, 2, 0, 0, 13},
-        {"of Agility",          false, P::Agility,        4,  1, 1, 0, 0, 14},
-        {"of the Gecko",        false, P::Agility,        18, 2, 2, 0, 0, 14},
-        {"of the Eagle",        false, P::Perception,     4,  1, 1, 0, 0, 15, true},
-        {"of the Gambler",      false, P::Luck,           8,  1, 1, 0, 0, 16},
-        {"of Reach",            false, P::Range,          6,  1, 2, 0, 0, 17, true},
-        {"of the Scavenger",    false, P::MagicFind,      5,  5, 15, 0, 0, 18},
-        {"of the Prospector",   false, P::MagicFind,      18, 16, 30, 0, 0, 18},
-    };
-    return list;
-}
-
-struct LegendaryEffect {
-    const char* name;
-    P property;
-    int lo, hi;
-    bool rangedOnly;
-};
-const std::vector<LegendaryEffect>& legendaryEffects() {
-    static const std::vector<LegendaryEffect> list = {
-        {"Two Shot", P::TwoShot, 75, 75, true},
-        {"Instigating", P::Instigating, 100, 100, false},
-        {"Explosive", P::Explosive, 5, 15, true},
-        {"Executioner's", P::Executioners, 50, 50, false},
-        {"Penetrating", P::Penetrating, 30, 30, false},
-        {"Vampire's", P::Vampires, 3, 3, false},
-    };
-    return list;
-}
-
 const char* kRareFirst[] = {"Rust", "Ash", "Glow", "Dust", "Rad", "Bone", "Iron", "Scrap", "Storm", "Grave", "Ghoul",
-                            "Vault", "Mojave", "Sand", "Bloat", "Cinder"};
-const char* kRareRanged[] = {"Spitter", "Thunder", "Whisper", "Kiss", "Bark", "Song", "Howl", "Barker", "Cough", "Roar"};
-const char* kRareMelee[] = {"Fang", "Bite", "Edge", "Sting", "Hammer", "Tooth", "Claw", "Mauler", "Splitter", "Knuckle"};
-// clang-format on
+                            "Vault", "Mojave", "Sand", "Bloat", "Cinder", "Brahmin", "Atom", "Neon", "Doom", "Blight",
+                            "Gecko", "Raider", "Cazador", "Mire", "Pip", "Nuka", "Fission"};
+const char* kRareRanged[] = {"Spitter", "Thunder", "Whisper", "Kiss", "Bark", "Song", "Howl", "Barker", "Cough", "Roar",
+                             "Bolt", "Shot", "Repeater", "Sermon", "Verdict", "Cannon"};
+const char* kRareMelee[] = {"Fang", "Bite", "Edge", "Sting", "Hammer", "Tooth", "Claw", "Mauler", "Splitter",
+                            "Knuckle", "Cleaver", "Breaker", "Spike", "Rend"};
+const char* kRareArmor[] = {"Hide", "Shell", "Coat", "Carapace", "Shroud", "Plate", "Mantle", "Skin", "Ward", "Husk",
+                            "Wrap", "Bulwark", "Cuirass", "Duster"};
 
-bool rangedBase(const ItemProto& p) { return p.weapon.range1 > 2; }
-
-int baseLevel(const ItemProto& p) {
-    return std::clamp((p.weapon.minDamage + p.weapon.maxDamage) / 6, 1, 40);
-}
-
+// Bases only a unique is built on, and things that aren't loot.
 bool lootable(const ItemProto& p) {
-    if (p.kind != ItemKind::Weapon || p.hidden()) return false;
+    if (p.hidden()) return false;
+    if (p.kind == ItemKind::Armor) return p.name != "Bridgekeeper's Robes";
+    if (p.kind != ItemKind::Weapon) return false;
     if (p.weapon.ammoCapacity == 0 && p.weapon.range1 > 2) return false;  // thrown: grenades, rocks, flares, molotovs
     static const char* kNot[] = {"Rock",           "Flare",          "Gold Nugget",      "Uranium Ore",
                                  "Refined Uranium Ore", "Special Boxer Weapon", "End Boss",   "Holy Hand Grenade",
@@ -111,8 +36,130 @@ bool lootable(const ItemProto& p) {
     return true;
 }
 
+int baseLevel(const ItemProto& p) {
+    if (p.kind == ItemKind::Armor)
+        return std::clamp((p.armor.armorClass + 2 * p.armor.threshold[0] + p.armor.resistance[0] / 5) / 5, 1, 40);
+    return std::clamp((p.weapon.minDamage + p.weapon.maxDamage) / 6, 1, 40);
+}
+
+int slotOf(const ItemProto& p) {
+    if (p.kind == ItemKind::Armor) return kArmor;
+    return p.weapon.range1 > 2 ? kRanged : kMelee;
+}
+
 int rollRange(int lo, int hi, std::mt19937& rng) {
     return std::uniform_int_distribution<int>(std::min(lo, hi), std::max(lo, hi))(rng);
+}
+
+template <class T>
+const T& pick(const T* arr, size_t n, std::mt19937& rng) {
+    return arr[std::uniform_int_distribution<size_t>(0, n - 1)(rng)];
+}
+
+std::string pct(int v) { return std::to_string(v) + "%"; }
+
+std::string line(const ItemProperty& p) {
+    const std::string a = std::to_string(p.min), b = std::to_string(p.max);
+    const std::string range = a + "-" + b;
+    auto sign = [&](int v) { return (v >= 0 ? "+" : "") + std::to_string(v); };
+    switch (p.property) {
+        case P::EnhancedDamage: return sign(p.min) + "% Enhanced Damage";
+        case P::AddedDamage: return "Adds " + range + " Damage";
+        case P::AttackRating: return sign(p.min) + "% Attack Rating";
+        case P::AttackSpeed: return sign(p.min) + "% Attack Speed";
+        case P::CriticalChance: return sign(p.min) + "% Critical Chance";
+        case P::DeadlyStrike: return pct(p.min) + " Deadly Strike (double damage)";
+        case P::CrushingBlow: return pct(p.min) + " Chance of Crushing Blow";
+        case P::OpenWounds: return pct(p.min) + " Chance of Open Wounds";
+        case P::LifeLeech: return pct(p.min) + " Life Stolen per Hit";
+        case P::LifeAfterKill: return "+" + a + " Life after each Kill";
+        case P::Knockback: return pct(p.min) + " Chance to Knock Back";
+        case P::Slow: return pct(p.min) + " Chance to Slow Target";
+        case P::Fear: return pct(p.min) + " Chance the Target Flees";
+        case P::IgnoreDefense: return "Ignores Target's Defense";
+        case P::FireDamage: return "Adds " + range + " Fire Damage";
+        case P::ElectricalDamage: return "Adds " + range + " Electrical Damage";
+        case P::PlasmaDamage: return "Adds " + range + " Plasma Damage";
+        case P::LaserDamage: return "Adds " + range + " Laser Damage";
+        case P::EmpDamage: return "Adds " + range + " EMP Damage (robots only)";
+        case P::PoisonDamage: return "Adds " + range + " Poison Damage over 4 Seconds";
+        case P::VsHumans: return sign(p.min) + "% Damage to Humans";
+        case P::VsMutants: return sign(p.min) + "% Damage to Mutants";
+        case P::VsGhouls: return sign(p.min) + "% Damage to Ghouls";
+        case P::VsRobots: return sign(p.min) + "% Damage to Robots";
+        case P::VsAnimals: return sign(p.min) + "% Damage to Animals";
+        case P::VsInsects: return sign(p.min) + "% Damage to Insects";
+        case P::VsAliens: return sign(p.min) + "% Damage to Aliens";
+        case P::Range: return sign(p.min) + " Range";
+        case P::WeaponSkill: return sign(p.min) + "% to Weapon Skill";
+        case P::Strength: return sign(p.min) + " to Strength";
+        case P::Perception: return sign(p.min) + " to Perception";
+        case P::Endurance: return sign(p.min) + " to Endurance";
+        case P::Charisma: return sign(p.min) + " to Charisma";
+        case P::Intelligence: return sign(p.min) + " to Intelligence";
+        case P::Agility: return sign(p.min) + " to Agility";
+        case P::Luck: return sign(p.min) + " to Luck";
+        case P::AllSpecial: return sign(p.min) + " to all S.P.E.C.I.A.L.";
+        case P::Life: return sign(p.min) + " to Life";
+        case P::LifeRegen: return "Replenish Life +" + a + " per 5 Seconds";
+        case P::MagicFind: return pct(p.min) + " Better Chance of Getting Magic Items";
+        case P::CapsFind: return pct(p.min) + " Extra Caps from Monsters";
+        case P::EnhancedDefense: return sign(p.min) + "% Enhanced Defense";
+        case P::Defense: return sign(p.min) + " Armor Class";
+        case P::DamageThreshold: return sign(p.min) + " Damage Threshold";
+        case P::ResistNormal: return "Normal Resist " + sign(p.min) + "%";
+        case P::ResistLaser: return "Laser Resist " + sign(p.min) + "%";
+        case P::ResistFire: return "Fire Resist " + sign(p.min) + "%";
+        case P::ResistPlasma: return "Plasma Resist " + sign(p.min) + "%";
+        case P::ResistElectrical: return "Electrical Resist " + sign(p.min) + "%";
+        case P::ResistEmp: return "EMP Resist " + sign(p.min) + "%";
+        case P::ResistExplosion: return "Explosion Resist " + sign(p.min) + "%";
+        case P::ResistAll: return "All Resistances " + sign(p.min) + "%";
+        case P::DamageReduced: return "Damage Reduced by " + a;
+        case P::FasterRun: return sign(p.min) + "% Faster Run/Walk";
+        case P::FasterHitRecovery: return sign(p.min) + "% Faster Hit Recovery";
+        case P::Thorns: return "Attacker Takes Damage of " + a;
+        case P::Sneak: return sign(p.min) + "% to Sneak";
+        case P::PoisonResist: return "Poison Resist " + sign(p.min) + "%";
+        case P::ReduceVsHumans: return pct(p.min) + " Less Damage from Humans";
+        case P::ReduceVsMutants: return pct(p.min) + " Less Damage from Mutants";
+        case P::ReduceVsGhouls: return pct(p.min) + " Less Damage from Ghouls";
+        case P::ReduceVsRobots: return pct(p.min) + " Less Damage from Robots";
+        case P::ReduceVsAnimals: return pct(p.min) + " Less Damage from Animals";
+        case P::ReduceVsInsects: return pct(p.min) + " Less Damage from Insects";
+        case P::ReduceVsAliens: return pct(p.min) + " Less Damage from Aliens";
+        case P::TwoShot: return "Two Shot: fires an extra projectile (" + pct(p.min) + ")";
+        case P::Instigating: return "Instigating: double damage on targets at full health";
+        case P::Explosive: return "Explosive: hits burst for " + range + " in a hex";
+        case P::Executioners: return "Executioner's: +" + pct(p.min) + " damage on targets below a third of their life";
+        case P::Penetrating: return "Penetrating: ignores " + pct(p.min) + " of damage resistance";
+        case P::Vampires: return "Vampire's: heals " + pct(p.min) + " of damage dealt";
+        case P::Bloodied: return "Bloodied: up to +" + pct(p.min) + " damage the lower your life";
+        case P::Berserkers: return "Berserker's: +" + pct(p.min) + " damage while unarmoured";
+        case P::Furious: return "Furious: +" + pct(p.min) + " damage per consecutive hit on a target";
+        case P::LuckyCrits: return "Lucky: critical hits do double damage";
+        case P::Nocturnal: return "Nocturnal: up to +" + pct(p.min) + " damage in the dark";
+        case P::Staggering: return "Staggering: " + pct(p.min) + " chance to stagger";
+        case P::Wounding: return "Wounding: the target bleeds for " + a + " over 5 seconds";
+        case P::Incendiary: return "Incendiary: the target burns for " + a + " over 3 seconds";
+        case P::Irradiated: return "Irradiated: " + a + " radiation damage over 5 seconds";
+        case P::Violent: return "Violent: +" + pct(p.min) + " damage, -25% attack rating";
+        case P::Bolstering: return "Bolstering: up to +" + pct(p.min) + " resistance the lower your life";
+        case P::Vanguards: return "Vanguard's: up to +" + pct(p.min) + " resistance the higher your life";
+        case P::Cavaliers: return "Cavalier's: " + pct(p.min) + " less damage while moving";
+        case P::Sentinels: return "Sentinel's: " + pct(p.min) + " less damage while standing still";
+        case P::Chameleon: return "Chameleon: +" + pct(p.min) + " Sneak while standing still";
+        case P::Punishing: return "Punishing: reflects " + pct(p.min) + " of melee damage";
+        case P::Martyrs: return "Martyr's: " + pct(p.min) + " less damage at a fifth of your life or less";
+        case P::Duelists: return "Duelist's: " + pct(p.min) + " chance to stagger a melee attacker";
+        case P::Unyielding: return "Unyielding: +" + a + " Armor Class at a fifth of your life or less";
+        case P::Regenerating: return "Regenerating: +" + a + " life every 5 seconds";
+        case P::LifeSaving: return "Life Saving: once a fight, a killing blow leaves you on " + pct(p.min) + " life";
+        case P::AutoStim: return "Auto Stim: once a fight, heals " + pct(p.min) + " when your life runs low";
+        case P::NocturnalArmor: return "Nocturnal: " + pct(p.min) + " less damage in the dark";
+        case P::Count: break;
+    }
+    return "";
 }
 
 ItemProperty rolled(const Affix& a, std::mt19937& rng) {
@@ -125,16 +172,6 @@ ItemProperty rolled(const Affix& a, std::mt19937& rng) {
         p.min = p.max = rollRange(a.lo, a.hi, rng);
     }
     return p;
-}
-
-// Affixes a weapon of `level` can take, of the wanted kind, not in a group it already has.
-std::vector<const Affix*> candidates(int level, bool prefix, bool ranged, const std::vector<int>& groups) {
-    std::vector<const Affix*> out;
-    for (const Affix& a : affixes())
-        if (a.prefix == prefix && a.level <= level && (!a.rangedOnly || ranged) &&
-            std::find(groups.begin(), groups.end(), a.group) == groups.end())
-            out.push_back(&a);
-    return out;
 }
 
 }  // namespace
@@ -166,76 +203,24 @@ bool LootItem::has(Property p) const {
 std::vector<std::string> LootItem::describe() const {
     std::vector<std::string> out;
     for (const ItemProperty& p : properties) {
-        const std::string a = std::to_string(p.min), b = std::to_string(p.max);
-        switch (p.property) {
-            case P::EnhancedDamage: out.push_back("+" + a + "% Enhanced Damage"); break;
-            case P::AddedDamage: out.push_back("Adds " + a + "-" + b + " Damage"); break;
-            case P::AttackRating: out.push_back("+" + a + "% Attack Rating"); break;
-            case P::AttackSpeed: out.push_back("+" + a + "% Attack Speed"); break;
-            case P::CriticalChance: out.push_back("+" + a + "% Critical Chance"); break;
-            case P::LifeLeech: out.push_back(a + "% of Damage Leeched as Life"); break;
-            case P::FireDamage: out.push_back("Adds " + a + "-" + b + " Fire Damage"); break;
-            case P::ElectricalDamage: out.push_back("Adds " + a + "-" + b + " Electrical Damage"); break;
-            case P::PlasmaDamage: out.push_back("Adds " + a + "-" + b + " Plasma Damage"); break;
-            case P::Range: out.push_back("+" + a + " Range"); break;
-            case P::Strength: out.push_back("+" + a + " to Strength"); break;
-            case P::Agility: out.push_back("+" + a + " to Agility"); break;
-            case P::Perception: out.push_back("+" + a + " to Perception"); break;
-            case P::Luck: out.push_back("+" + a + " to Luck"); break;
-            case P::Life: out.push_back("+" + a + " to Life"); break;
-            case P::MagicFind: out.push_back(a + "% Better Chance of Getting Magic Items"); break;
-            case P::TwoShot: out.push_back("Two Shot: fires an extra projectile"); break;
-            case P::Instigating: out.push_back("Instigating: double damage on targets at full health"); break;
-            case P::Explosive: out.push_back("Explosive: bullets burst for " + a + "-" + b + " in a hex"); break;
-            case P::Executioners: out.push_back("Executioner's: +50% damage on targets below a third of their life"); break;
-            case P::Penetrating: out.push_back("Penetrating: ignores " + a + "% of damage resistance"); break;
-            case P::Vampires: out.push_back("Vampire's: heals " + a + "% of damage dealt"); break;
-            case P::Count: break;
-        }
+        const std::string l = line(p);
+        if (!l.empty()) out.push_back(l);
     }
     return out;
 }
 
-// clang-format off
-const std::vector<UniqueWeapon>& uniqueWeapons() {
-    using IP = ItemProperty;
-    static const std::vector<UniqueWeapon> list = {
-        {"Red Ryder LE",          "Red Ryder LE BB Gun", 3,  {IP{P::AttackRating, 50, 50}, IP{P::CriticalChance, 25, 25}}},
-        {"Ratslayer",             "Hunting Rifle",       4,  {IP{P::AttackRating, 40, 40}, IP{P::EnhancedDamage, 30, 30}, IP{P::Agility, 1, 1}}},
-        {"Maria",                 "9mm Mauser",          5,  {IP{P::EnhancedDamage, 60, 60}, IP{P::AttackSpeed, 20, 20}}},
-        {"That Gun",              ".223 Pistol",         6,  {IP{P::EnhancedDamage, 50, 50}, IP{P::CriticalChance, 15, 15}}},
-        {"\"Little Jesus\"",      "\"Little Jesus\"",    8,  {IP{P::EnhancedDamage, 60, 60}, IP{P::AttackSpeed, 20, 20}, IP{P::CriticalChance, 10, 10}}},
-        {"Lucky",                 ".44 Magnum Revolver", 8,  {IP{P::CriticalChance, 20, 20}, IP{P::Luck, 2, 2}, IP{P::MagicFind, 25, 25}}},
-        {"Wild Bill's Sidearm",   "Desert Eagle .44",    9,  {IP{P::EnhancedDamage, 40, 40}, IP{P::CriticalChance, 12, 12}, IP{P::AttackSpeed, 10, 10}}},
-        {"Lincoln's Repeater",    "Hunting Rifle",       10, {IP{P::EnhancedDamage, 45, 45}, IP{P::AttackRating, 25, 25}, IP{P::Perception, 1, 1}}},
-        {"Spray n' Pray",         "10mm SMG",            10, {IP{P::Explosive, 8, 20}, IP{P::AttackSpeed, 15, 15}}},
-        {"Protectron's Gaze",     "Laser Pistol",        10, {IP{P::AttackSpeed, 40, 40}, IP{P::ElectricalDamage, 5, 15}}},
-        {"Kellogg's Pistol",      "10mm Pistol",         12, {IP{P::Instigating, 100, 100}, IP{P::EnhancedDamage, 40, 40}, IP{P::AttackSpeed, 25, 25}}},
-        {"Smuggler's End",        "Laser Pistol",        12, {IP{P::CriticalChance, 25, 25}, IP{P::AttackRating, 30, 30}}},
-        {"Kremvh's Tooth",        "Combat Knife",        12, {IP{P::EnhancedDamage, 80, 80}, IP{P::LifeLeech, 8, 8}}},
-        {"Overseer's Guardian",   "Assault Rifle",       14, {IP{P::TwoShot, 75, 75}, IP{P::EnhancedDamage, 25, 25}}},
-        {"Jingwei's Shocksword",  "Wakizashi Blade",     14, {IP{P::ElectricalDamage, 10, 25}, IP{P::EnhancedDamage, 40, 40}}},
-        {"Paciencia",             "Sniper Rifle",        14, {IP{P::EnhancedDamage, 60, 60}, IP{P::CriticalChance, 15, 15}, IP{P::Perception, 1, 1}}},
-        {"Blackhawk",             ".44 Magnum Revolver", 15, {IP{P::EnhancedDamage, 70, 70}, IP{P::Strength, 1, 1}}},
-        {"Xuanlong Assault Rifle","Assault Rifle",       16, {IP{P::EnhancedDamage, 35, 35}, IP{P::AttackSpeed, 20, 20}}},
-        {"Medicine Stick",        "Scoped Hunting Rifle",16, {IP{P::EnhancedDamage, 50, 50}, IP{P::Life, 30, 30}, IP{P::Vampires, 3, 3}}},
-        {"Righteous Authority",   "Laser Rifle",         18, {IP{P::EnhancedDamage, 50, 50}, IP{P::CriticalChance, 20, 20}, IP{P::AttackSpeed, 15, 15}}},
-        {"This Machine",          "FN FAL",              18, {IP{P::EnhancedDamage, 45, 45}, IP{P::AttackRating, 30, 30}, IP{P::Penetrating, 30, 30}}},
-        {"Victory Rifle",         "Sniper Rifle",        20, {IP{P::EnhancedDamage, 80, 80}, IP{P::Executioners, 50, 50}}},
-        {"Oh, Baby!",             "Super Sledge",        20, {IP{P::EnhancedDamage, 100, 100}, IP{P::Strength, 2, 2}}},
-        {"Pew Pew",               "Laser Rifle",         20, {IP{P::AttackSpeed, 30, 30}, IP{P::EnhancedDamage, 60, 60}}},
-        {"Solar Scorcher",        "Solar Scorcher",      22, {IP{P::FireDamage, 10, 30}, IP{P::EnhancedDamage, 40, 40}}},
-        {"Alien Blaster",         "Alien Blaster",       25, {IP{P::CriticalChance, 30, 30}, IP{P::PlasmaDamage, 10, 20}}},
-    };
-    return list;
+LootStats LootItem::stats() const {
+    LootStats s;
+    for (const ItemProperty& p : properties) s.add(p.property, p.min, p.max);
+    return s;
 }
-// clang-format on
 
 void LootTable::load(const ItemLibrary& items) {
     items_ = &items;
-    bases_.clear();
+    weapons_.clear();
+    armors_.clear();
     for (const ItemProto& p : items.items())
-        if (lootable(p)) bases_.push_back(&p);
+        if (lootable(p)) (p.kind == ItemKind::Armor ? armors_ : weapons_).push_back(&p);
 }
 
 Quality LootTable::rollQuality(int itemLevel, int magicFind, std::mt19937& rng) {
@@ -259,22 +244,32 @@ Quality LootTable::rollQuality(int itemLevel, int magicFind, std::mt19937& rng) 
 LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, std::mt19937& rng) const {
     LootItem it;
     it.pid = base.pid;
+    it.armor = base.kind == ItemKind::Armor;
     it.base = base.name;
     it.quality = quality;
     it.itemLevel = std::max(1, itemLevel);
     it.name = base.name;
-    const bool ranged = rangedBase(base);
-    std::vector<int> groups;
+    const int slot = slotOf(base);
+    std::vector<int> families;
     auto add = [&](bool prefix) -> const Affix* {
-        const auto c = candidates(it.itemLevel, prefix, ranged, groups);
-        if (c.empty()) return nullptr;
-        // Higher tiers of a group replace lower ones: prefer the best tier the level allows, as Diablo II's item level
-        // makes the better affixes possible (not certain): pick among the candidates weighted toward higher levels.
+        std::vector<const Affix*> c;
         std::vector<int> w;
-        for (const Affix* a : c) w.push_back(1 + a->level);
+        for (const Affix& a : affixList())
+            if (a.prefix == prefix && a.level <= it.itemLevel && (a.slots & slot) &&
+                std::find(families.begin(), families.end(), a.family) == families.end()) {
+                c.push_back(&a);
+                w.push_back(1 + a.level);  // the deeper tiers the level allows come more often
+            }
+        if (c.empty()) return nullptr;
         const Affix* a = c[std::discrete_distribution<size_t>(w.begin(), w.end())(rng)];
-        groups.push_back(a->group);
+        families.push_back(a->family);
         it.properties.push_back(rolled(*a, rng));
+        if (a->second != Property::Count) {
+            ItemProperty p2;
+            p2.property = a->second;
+            p2.min = p2.max = rollRange(a->lo2, a->hi2, rng);
+            it.properties.push_back(p2);
+        }
         return a;
     };
     switch (quality) {
@@ -295,22 +290,25 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
                 const bool pre = (prefixes < 3 && (suffixes >= 3 || std::uniform_int_distribution<int>(0, 1)(rng)));
                 if (add(pre)) (pre ? prefixes : suffixes)++;
             }
-            const char* first = kRareFirst[std::uniform_int_distribution<size_t>(0, std::size(kRareFirst) - 1)(rng)];
-            const char* second = ranged ? kRareRanged[std::uniform_int_distribution<size_t>(0, std::size(kRareRanged) - 1)(rng)]
-                                        : kRareMelee[std::uniform_int_distribution<size_t>(0, std::size(kRareMelee) - 1)(rng)];
+            const char* first = pick(kRareFirst, std::size(kRareFirst), rng);
+            const char* second = slot == kArmor   ? pick(kRareArmor, std::size(kRareArmor), rng)
+                                 : slot == kRanged ? pick(kRareRanged, std::size(kRareRanged), rng)
+                                                   : pick(kRareMelee, std::size(kRareMelee), rng);
             it.name = std::string(first) + " " + second;
             break;
         }
         case Quality::Legendary: {
             std::vector<const LegendaryEffect*> fx;
-            for (const LegendaryEffect& e : legendaryEffects())
-                if (!e.rangedOnly || ranged) fx.push_back(&e);
+            for (const LegendaryEffect& e : legendaryList())
+                if (e.slots & slot) fx.push_back(&e);
             const LegendaryEffect* e = fx[std::uniform_int_distribution<size_t>(0, fx.size() - 1)(rng)];
-            ItemProperty p;
-            p.property = e->property;
-            p.min = rollRange(e->lo, e->hi, rng) + (e->property == P::Explosive ? it.itemLevel / 2 : 0);
-            p.max = e->property == P::Explosive ? p.min * 2 : p.min;
-            it.properties.push_back(p);
+            for (ItemProperty p : e->properties) {
+                if (p.property == P::Explosive) {  // bursts grow with the item level
+                    p.min += it.itemLevel / 2;
+                    p.max += it.itemLevel;
+                }
+                it.properties.push_back(p);
+            }
             const int n = std::uniform_int_distribution<int>(1, 3)(rng);
             for (int k = 0; k < n; ++k) add(std::uniform_int_distribution<int>(0, 1)(rng) == 0);
             it.name = std::string(e->name) + " " + base.name;
@@ -320,31 +318,48 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
     return it;
 }
 
-LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid) const {
+LootItem LootTable::unique(const std::string& name) const {
+    for (const UniqueItem& u : uniqueList())
+        if (u.name == name && items_)
+            if (const ItemProto* base = items_->byName(u.base)) {
+                LootItem it;
+                it.pid = base->pid;
+                it.armor = base->kind == ItemKind::Armor;
+                it.base = base->name;
+                it.quality = Quality::Unique;
+                it.itemLevel = u.level;
+                it.name = u.name;
+                it.properties = u.properties;
+                return it;
+            }
+    return LootItem{};
+}
+
+LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid, int armorPercent) const {
     const int lvl = std::max(1, itemLevel);
     Quality q = rollQuality(lvl, magicFind, rng);
-    if (q == Quality::Unique && pid < 0 && items_) {
-        // A unique this level can drop, on its own base.
-        std::vector<const UniqueWeapon*> can;
-        for (const UniqueWeapon& u : uniqueWeapons())
-            if (u.level <= lvl && items_->byName(u.base)) can.push_back(&u);
-        if (!can.empty()) {
-            const UniqueWeapon* u = can[std::uniform_int_distribution<size_t>(0, can.size() - 1)(rng)];
-            const ItemProto* base = items_->byName(u->base);
-            LootItem it = make(*base, Quality::Unique, lvl, rng);
-            it.name = u->name;
-            it.properties = u->properties;
-            return it;
+    const ItemProto* forced = pid >= 0 && items_ ? items_->byPid(pid) : nullptr;
+    const bool armor = forced ? forced->kind == ItemKind::Armor
+                              : std::uniform_int_distribution<int>(1, 100)(rng) <= armorPercent && !armors_.empty();
+    if (q == Quality::Unique && items_) {
+        // A unique this level can drop, of the kind rolled (and of the forced base, if any).
+        std::vector<const UniqueItem*> can;
+        for (const UniqueItem& u : uniqueList()) {
+            if (u.level > lvl) continue;
+            const ItemProto* b = items_->byName(u.base);
+            if (!b || (b->kind == ItemKind::Armor) != armor || (forced && b != forced)) continue;
+            can.push_back(&u);
         }
+        if (!can.empty()) return unique(can[std::uniform_int_distribution<size_t>(0, can.size() - 1)(rng)]->name);
         q = Quality::Rare;  // none yet at this level: a rare instead
     }
-    const ItemProto* base = nullptr;
-    if (pid >= 0 && items_) base = items_->byPid(pid);
+    const ItemProto* base = forced;
     if (!base) {
-        // Weapons up to a little above the level, the ones near it more often.
+        // Pieces up to a little above the level, the ones near it more often.
+        const auto& pool = armor ? armors_ : weapons_;
         std::vector<const ItemProto*> can;
         std::vector<int> w;
-        for (const ItemProto* p : bases_) {
+        for (const ItemProto* p : pool) {
             const int bl = baseLevel(*p);
             if (bl > lvl + 1) continue;
             can.push_back(p);
@@ -353,54 +368,57 @@ LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_
         if (can.empty()) return LootItem{};
         base = can[std::discrete_distribution<size_t>(w.begin(), w.end())(rng)];
     }
-    if (q == Quality::Unique) q = Quality::Rare;
     return make(*base, q, lvl, rng);
 }
 
 void applyLoot(const LootItem& item, Weapon* w) {
     if (item.quality != Quality::Normal) w->quality = qualityName(item.quality);
-    for (const ItemProperty& p : item.properties) {
-        switch (p.property) {
-            case P::EnhancedDamage: w->enhancedDamage += p.min; break;
-            case P::AddedDamage: w->addedMin += p.min; w->addedMax += p.max; break;
-            case P::AttackRating: w->attackRatingPercent += p.min; break;
-            case P::AttackSpeed: w->secondsPerAttack /= 1.0f + p.min / 100.0f; break;
-            case P::CriticalChance: w->criticalChance += p.min; break;
-            case P::LifeLeech: w->lifeLeech += p.min; break;
-            case P::FireDamage:
-            case P::ElectricalDamage:
-            case P::PlasmaDamage:
-                w->energyType = p.property == P::FireDamage ? DamageType::Fire
-                                : p.property == P::ElectricalDamage ? DamageType::Electrical
-                                                                    : DamageType::Plasma;
-                w->energyMin += p.min;
-                w->energyMax += p.max;
-                break;
-            case P::Range: if (w->ranged) w->range += p.min; break;
-            case P::TwoShot:
-            case P::Instigating:
-            case P::Explosive:
-            case P::Executioners:
-            case P::Penetrating:
-            case P::Vampires:
-                w->legendary = int(p.property);
-                w->legendaryMin = p.min;
-                w->legendaryMax = p.max;
-                break;
-            default: break;
-        }
-    }
+    for (const ItemProperty& p : item.properties) w->loot.add(p.property, p.min, p.max);
+    const int speed = w->loot[P::AttackSpeed];
+    if (speed != 0) w->secondsPerAttack /= std::max(0.25f, 1.0f + speed / 100.0f);
+    if (w->ranged) w->range += w->loot[P::Range];
     w->name = item.name;
 }
 
-void applyLootToWielder(const LootItem& item, Critter* c) {
-    c->special[Stat::Strength] = std::min(kStatMax, c->special[Stat::Strength] + item.value(P::Strength));
-    c->special[Stat::Agility] = std::min(kStatMax, c->special[Stat::Agility] + item.value(P::Agility));
-    c->special[Stat::Perception] = std::min(kStatMax, c->special[Stat::Perception] + item.value(P::Perception));
-    c->special[Stat::Luck] = std::min(kStatMax, c->special[Stat::Luck] + item.value(P::Luck));
+namespace {
+void addSpecial(Critter* c, const LootItem& item) {
+    const int all = item.value(P::AllSpecial);
+    const P stats[] = {P::Strength, P::Perception, P::Endurance, P::Charisma, P::Intelligence, P::Agility, P::Luck};
+    for (int k = 0; k < kStatCount; ++k)
+        c->special.values[size_t(k)] = std::clamp(c->special.values[size_t(k)] + item.value(stats[k]) + all, kStatMin, kStatMax);
     const int life = item.value(P::Life);
-    c->maxHitPoints += life;
-    c->hitPoints += life;
+    c->maxHitPoints = std::max(1, c->maxHitPoints + life);
+    c->hitPoints = std::max(1, c->hitPoints + life);
+}
+
+// Properties that belong to the wearer, wherever they are carried: life, SPECIAL, regeneration, finding, defenses.
+bool wearerProperty(P p) { return p >= P::Strength && p != P::Count && !(p >= P::TwoShot && p <= P::Violent); }
+}  // namespace
+
+void applyLootToWielder(const LootItem& item, Critter* c) {
+    for (const ItemProperty& p : item.properties)
+        if (wearerProperty(p.property)) c->gear.add(p.property, p.min, p.max);
+    addSpecial(c, item);
+    const int run = item.value(P::FasterRun);
+    if (run != 0) c->secondsPerHex /= std::max(0.25f, 1.0f + run / 100.0f);
+    c->sneakBonus += item.value(P::Sneak);
+}
+
+void applyArmorLoot(const LootItem& item, int baseArmorClass, Critter* c) {
+    // Everything an armour piece carries is its wearer's, weapon-side affixes included (Powered's speed).
+    for (const ItemProperty& p : item.properties) c->gear.add(p.property, p.min, p.max);
+    addSpecial(c, item);
+    c->armorClass += baseArmorClass * item.value(P::EnhancedDefense) / 100 + item.value(P::Defense);
+    const int dt = item.value(P::DamageThreshold), all = item.value(P::ResistAll);
+    const P resist[kDamageTypes] = {P::ResistNormal, P::ResistLaser, P::ResistFire, P::ResistPlasma,
+                                    P::ResistElectrical, P::ResistEmp, P::ResistExplosion};
+    for (int k = 0; k < kDamageTypes; ++k) {
+        c->threshold[size_t(k)] += dt;
+        c->resistance[size_t(k)] += item.value(resist[k]) + all;
+    }
+    const int run = item.value(P::FasterRun);
+    if (run != 0) c->secondsPerHex /= std::max(0.25f, 1.0f + run / 100.0f);
+    c->sneakBonus += item.value(P::Sneak);
 }
 
 int magicFindFromLuck(int luck) { return std::max(0, luck - 5) * 5; }

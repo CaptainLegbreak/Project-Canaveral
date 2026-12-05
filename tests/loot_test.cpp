@@ -1,5 +1,5 @@
-// Diablo II style weapon drops: qualities, affixes by item level, legendary effects, uniques, and what they do in a
-// fight.
+// Diablo II style drops: qualities, affix families and tiers by item level, the legendary effects, the uniques, and
+// what every kind of property does in a fight.
 #include "../src/balance.h"
 #include "../src/loadout.h"
 #include "../src/loot.h"
@@ -32,20 +32,141 @@ static ItemProto gun(int pid, const char* name, int lo, int hi, int range) {
     return p;
 }
 
+static ItemProto suit(int pid, const char* name, int ac, int dt, int dr) {
+    ItemProto p;
+    p.pid = pid;
+    p.name = name;
+    p.kind = ItemKind::Armor;
+    p.armor.armorClass = ac;
+    p.armor.threshold[0] = dt;
+    p.armor.resistance[0] = dr;
+    return p;
+}
+
+// A duel on open ground between a level-10 hero with `heroLoot` (and `heroArmor` worn) and a dummy with `life` that
+// hits back with `dummyDamage` in melee when it can. Returns the seconds until the dummy falls (or 120).
+struct Duel {
+    float seconds = 0;
+    int heroLife = 0;
+    int dummyLifeLeft = 0;
+    std::vector<std::string> log;
+};
+static Duel duel(const ItemProto& weaponProto, const LootItem* heroLoot, const LootItem* armorLoot, int life,
+                 int dummyDamage, CreatureKind kind, int heroStart = 50, unsigned seed = 9, bool melee = false) {
+    LevelElevation le;
+    le.present = true;
+    HexGrid g;
+    le.block.assign(size_t(g.tileCount()), 0);
+    Factions f = Factions::canaveralDefaults();
+    Skirmish s(le, f, seed);
+    Critter a;
+    a.name = "Hero";
+    a.character = true;
+    a.level = 10;
+    a.faction = f.find("Player");
+    a.tile = g.tileOf({50, 50});
+    a.weapon = weaponFrom(weaponProto);
+    if (heroLoot) applyLoot(*heroLoot, &a.weapon);
+    if (armorLoot) applyArmorLoot(*armorLoot, 15, &a);
+    a.training[size_t(Skill::SmallGuns)] = 80;
+    a.training[size_t(Skill::Melee)] = 80;
+    a.maxHitPoints = 100;
+    a.hitPoints = heroStart;
+    a.packet.fleeAtHealthPercent = 0;
+    a.packet.stimpakAtHealthPercent = 0;
+    a.packet.fleesWhenOutmatched = false;
+    Critter b;
+    b.name = "Dummy";
+    b.kind = kind;
+    b.level = 10;
+    b.faction = f.find("Raiders");
+    b.tile = g.tileOf({50, melee ? 51 : 54});
+    b.maxHitPoints = b.hitPoints = life;
+    b.weapon.range = dummyDamage > 0 ? 1 : 0;
+    b.weapon.minDamage = b.weapon.maxDamage = dummyDamage;
+    b.training[size_t(Skill::Unarmed)] = 200;
+    b.packet.fleeAtHealthPercent = 0;
+    b.packet.fleesWhenOutmatched = false;
+    b.packet.preferredRange = 1;
+    s.add(a);
+    s.add(b);
+    Duel d;
+    while (s.critters()[1].alive() && s.critters()[0].alive() && d.seconds < 120) {
+        s.step();
+        d.seconds += Skirmish::kTick;
+    }
+    d.heroLife = s.critters()[0].hitPoints;
+    d.dummyLifeLeft = s.critters()[1].hitPoints;
+    for (const auto& e : s.log()) d.log.push_back(e.text);
+    return d;
+}
+
+static bool logHas(const Duel& d, const char* text) {
+    for (const std::string& l : d.log)
+        if (l.find(text) != std::string::npos) return true;
+    return false;
+}
+
+static LootItem with(std::vector<ItemProperty> props, bool armor = false) {
+    LootItem it;
+    it.quality = Quality::Magic;
+    it.armor = armor;
+    it.name = armor ? "Test Armor" : "Test Gun";
+    it.properties = std::move(props);
+    return it;
+}
+
 int main() {
     ItemProto rock = gun(19, "Rock", 1, 4, 10);
     rock.weapon.ammoCapacity = 0;  // thrown: never a drop
     ItemProto robot = gun(290, "Robo Melee Weapon 1", 5, 10, 1);
     robot.extendedFlags = 0x08000000u;  // hidden
-    const ItemLibrary items = ItemLibrary::fromList({gun(4, "Knife", 1, 6, 1), gun(8, "10mm Pistol", 5, 12, 25),
-                                                     gun(10, "Hunting Rifle", 8, 20, 40), gun(241, ".223 Pistol", 20, 30, 30),
-                                                     gun(397, "YK42B Pulse Rifle", 54, 78, 30), rock, robot});
+    const ItemProto pistol = gun(8, "10mm Pistol", 5, 12, 25);
+    const ItemProto knife = gun(4, "Knife", 1, 6, 1);
+    const ItemLibrary items = ItemLibrary::fromList(
+        {knife, pistol, gun(10, "Hunting Rifle", 8, 20, 40), gun(241, ".223 Pistol", 20, 30, 30),
+         gun(397, "YK42B Pulse Rifle", 54, 78, 30), rock, robot, suit(1, "Leather Armor", 15, 2, 25),
+         suit(3, "Power Armor", 25, 12, 40)});
     LootTable table;
     table.load(items);
-    CHECK(table.baseCount() == 5);
+    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2);
     std::mt19937 rng(42);
 
-    // Qualities: mostly normal and magic; rares, legendaries and uniques rarer; magic find and depth help.
+    // ---- The tables ----
+    {
+        int weapons = 0, armours = 0;
+        std::map<std::string, int> games;
+        for (const UniqueItem& u : uniqueList()) {
+            CHECK(!u.properties.empty() && !u.lore.empty());
+            const bool armourBase = u.base.find("Armor") != std::string::npos || u.base.find("Robe") != std::string::npos ||
+                                    u.base.find("Jacket") != std::string::npos;
+            (armourBase ? armours : weapons)++;
+            ++games[u.source];
+        }
+        std::printf("%d unique weapons, %d unique armours from %zu games; %zu affixes; %zu legendary effects\n", weapons,
+                    armours, games.size(), affixList().size(), legendaryList().size());
+        CHECK(weapons >= 120 && armours >= 60 && games.size() >= 6 && affixList().size() >= 200 &&
+              legendaryList().size() >= 60);
+        for (int k = 0; k < kPropertyCount; ++k) {
+            LootItem one;
+            one.properties = {{Property(k), 5, 10}};
+            CHECK(one.describe().size() == 1);
+            CHECK(propertyName(Property(k))[0] != 0);
+        }
+        std::map<std::string, int> names;
+        for (const Affix& a : affixList())
+            ++names[std::string(a.prefix ? "p:" : "s:") + a.name + ((a.slots & kArmor) ? "A" : "") + ((a.slots & kWeapon) ? "W" : "")];
+        for (auto& [n, count] : names) {
+            if (count != 1) std::printf("affix %s %d times\n", n.c_str(), count);
+            CHECK(count == 1);
+        }
+        for (const LegendaryEffect& e : legendaryList()) CHECK(!e.properties.empty());
+        std::map<std::string, int> uniques;
+        for (const UniqueItem& u : uniqueList()) ++uniques[u.name];
+        for (auto& [n, count] : uniques) CHECK(count == 1);
+    }
+
+    // ---- Qualities ----
     auto count = [&](int level, int mf) {
         std::map<Quality, int> n;
         for (int k = 0; k < 20000; ++k) ++n[LootTable::rollQuality(level, mf, rng)];
@@ -58,43 +179,47 @@ int main() {
     CHECK(mf[Quality::Unique] > low[Quality::Unique] && mf[Quality::Magic] > low[Quality::Magic]);
     CHECK(deep[Quality::Rare] > low[Quality::Rare]);
 
-    // Item level gates affixes and bases: a level-1 drop is never a pulse rifle and never "Masterwork".
-    bool sawMasterwork = false, sawPulse = false;
+    // ---- Item level gates affixes and bases ----
+    bool sawTop = false, sawPulse = false;
     for (int k = 0; k < 3000; ++k) {
-        const LootItem it = table.roll(1, 0, rng);
+        const LootItem it = table.roll(1, 0, rng, -1, 0);
         sawPulse |= it.pid == 397;
-        for (const ItemProperty& p : it.properties) sawMasterwork |= p.property == Property::EnhancedDamage && p.min >= 60;
+        for (const ItemProperty& p : it.properties) sawTop |= p.property == Property::EnhancedDamage && p.min >= 41;
     }
-    CHECK(!sawPulse && !sawMasterwork);
-    bool deepMasterwork = false;
+    CHECK(!sawPulse && !sawTop);
+    bool deepTop = false;
     for (int k = 0; k < 3000; ++k)
-        for (const ItemProperty& p : table.roll(25, 0, rng).properties)
-            deepMasterwork |= p.property == Property::EnhancedDamage && p.min >= 60;
-    CHECK(deepMasterwork);
+        for (const ItemProperty& p : table.roll(30, 0, rng, -1, 0).properties)
+            deepTop |= p.property == Property::EnhancedDamage && p.min >= 60;
+    CHECK(deepTop);
 
-    // Each quality's shape.
-    const ItemProto& pistol = *items.byPid(8);
+    // ---- Each quality's shape; weapons and armour keep to their own affixes ----
     for (int k = 0; k < 200; ++k) {
         const LootItem m = table.make(pistol, Quality::Magic, 10, rng);
-        CHECK(!m.properties.empty() && m.properties.size() <= 2 && m.name.find("10mm Pistol") != std::string::npos);
-        const LootItem r = table.make(pistol, Quality::Rare, 10, rng);
-        CHECK(r.properties.size() >= 2 && r.properties.size() <= 6 && r.name.find("10mm") == std::string::npos);
+        CHECK(!m.properties.empty() && m.properties.size() <= 4 && m.name.find("10mm Pistol") != std::string::npos);
+        const LootItem r = table.make(pistol, Quality::Rare, 20, rng);
+        CHECK(r.properties.size() >= 2 && r.name.find("10mm") == std::string::npos);
         const LootItem l = table.make(pistol, Quality::Legendary, 10, rng);
-        CHECK(int(l.properties[0].property) >= int(Property::TwoShot) && l.name.find("10mm Pistol") != std::string::npos);
-        // No two affixes of one kind (one damage prefix, one life suffix).
-        std::map<Property, int> kinds;
-        for (const ItemProperty& p : r.properties) ++kinds[p.property];
-        for (auto& [kind, n] : kinds) CHECK(n == 1);
+        CHECK(l.name.find("10mm Pistol") != std::string::npos && l.name != "10mm Pistol");
+        const LootItem a = table.make(*items.byPid(1), Quality::Rare, 30, rng);
+        CHECK(a.armor);
+        for (const ItemProperty& p : a.properties)
+            CHECK(p.property != Property::LifeLeech && p.property != Property::DeadlyStrike);
+        for (const ItemProperty& p : r.properties) CHECK(p.property != Property::EnhancedDefense && p.property != Property::Thorns);
     }
-    // Melee weapons never get ranged-only effects.
     for (int k = 0; k < 300; ++k) {
-        const LootItem l = table.make(*items.byPid(4), Quality::Legendary, 30, rng);
+        const LootItem l = table.make(knife, Quality::Legendary, 30, rng);
         CHECK(!l.has(Property::TwoShot) && !l.has(Property::Explosive) && !l.has(Property::Range));
     }
-    // Uniques: on their own base, with their fixed powers, only from their level.
+    // Armour drops come at the armour share.
+    int armourDrops = 0;
+    for (int k = 0; k < 2000; ++k) armourDrops += table.roll(10, 0, rng).armor;
+    CHECK(armourDrops > 600 && armourDrops < 1000);
+
+    // ---- Uniques ----
     bool sawThatGun = false;
-    for (int k = 0; k < 20000 && !sawThatGun; ++k) {
-        const LootItem it = table.roll(8, 500, rng);
+    for (int k = 0; k < 40000 && !sawThatGun; ++k) {
+        const LootItem it = table.roll(8, 500, rng, -1, 0);
         if (it.quality == Quality::Unique && it.name == "That Gun") {
             sawThatGun = true;
             CHECK(it.pid == 241 && it.value(Property::EnhancedDamage) == 50 && it.value(Property::CriticalChance) == 15);
@@ -102,80 +227,75 @@ int main() {
         if (it.quality == Quality::Unique) CHECK(it.name != "Victory Rifle");  // level 20: not yet
     }
     CHECK(sawThatGun);
-    CHECK(uniqueWeapons().size() >= 20);
+    CHECK(table.unique("Danse's Power Armor").armor && table.unique("Danse's Power Armor").pid == 3);
 
-    // In a fight: the weapon's numbers and its wielder's.
+    // ---- On the weapon, the wielder and the wearer ----
     {
-        LootItem it;
-        it.quality = Quality::Rare;
-        it.name = "Rust Spitter";
-        it.properties = {{Property::EnhancedDamage, 50, 50}, {Property::AttackSpeed, 25, 25}, {Property::FireDamage, 2, 8},
-                         {Property::Life, 20, 20}, {Property::Strength, 2, 2}, {Property::TwoShot, 75, 75}};
+        const LootItem it = with({{Property::EnhancedDamage, 50, 50}, {Property::AttackSpeed, 25, 25},
+                                  {Property::FireDamage, 2, 8}, {Property::Life, 20, 20}, {Property::Strength, 2, 2},
+                                  {Property::TwoShot, 75, 75}});
         Weapon w = weaponFrom(pistol);
         const float before = w.secondsPerAttack;
         applyLoot(it, &w);
-        CHECK(w.enhancedDamage == 50 && w.secondsPerAttack < before && w.energyType == DamageType::Fire &&
-              w.energyMax == 8 && w.legendary == int(Property::TwoShot) && w.quality == "Rare" && w.name == "Rust Spitter");
+        CHECK(w.loot[Property::EnhancedDamage] == 50 && w.secondsPerAttack < before &&
+              w.loot.hi[size_t(Property::FireDamage)] == 8 && w.loot[Property::TwoShot] == 75 && w.quality == "Magic");
         Critter c;
         c.maxHitPoints = c.hitPoints = 100;
         applyLootToWielder(it, &c);
         CHECK(c.maxHitPoints == 120 && c.special[Stat::Strength] == 7);
+        const LootItem armour = with({{Property::EnhancedDefense, 40, 40}, {Property::ResistAll, 10, 10},
+                                      {Property::DamageThreshold, 2, 2}, {Property::FasterRun, 20, 20},
+                                      {Property::Thorns, 5, 5}},
+                                     true);
+        Critter wearer;
+        const int ac = wearer.armorClass;
+        const float pace = wearer.secondsPerHex;
+        applyArmorLoot(armour, 15, &wearer);
+        CHECK(wearer.armorClass == ac + 6 && wearer.resistance[2] == 10 && wearer.threshold[0] == 2 &&
+              wearer.secondsPerHex < pace && wearer.gear[Property::Thorns] == 5);
     }
-    // A Masterwork pistol kills a dummy faster than a plain one; Vampire's heals its wielder.
+
+    // ---- In a fight ----
     {
-        LevelElevation le;
-        le.present = true;
-        HexGrid g;
-        le.block.assign(size_t(g.tileCount()), 0);
-        auto duel = [&](const LootItem* it, int* healed) {
-            Factions f = Factions::canaveralDefaults();
-            Skirmish s(le, f, 9);
-            Critter a;
-            a.name = "Hero";
-            a.character = true;
-            a.level = 10;
-            a.faction = f.find("Player");
-            a.tile = g.tileOf({50, 50});
-            a.weapon = weaponFrom(pistol);
-            if (it) applyLoot(*it, &a.weapon);
-            a.training[size_t(Skill::SmallGuns)] = 80;
-            a.maxHitPoints = 100;
-            a.hitPoints = 50;
-            a.packet.fleeAtHealthPercent = 0;
-            a.packet.stimpakAtHealthPercent = 0;
-            Critter b;
-            b.name = "Dummy";
-            b.faction = f.find("Raiders");
-            b.tile = g.tileOf({50, 54});
-            b.maxHitPoints = b.hitPoints = 400;
-            b.weapon.range = 0;
-            b.packet.fleeAtHealthPercent = 0;
-            s.add(a);
-            s.add(b);
-            float t = 0;
-            while (s.critters()[1].alive() && t < 120) {
-                s.step();
-                t += Skirmish::kTick;
-            }
-            if (healed) *healed = s.critters()[0].hitPoints - 50;
-            return t;
-        };
-        LootItem master;
-        master.quality = Quality::Magic;
-        master.name = "Masterwork 10mm Pistol";
-        master.properties = {{Property::EnhancedDamage, 80, 80}};
-        LootItem vamp;
-        vamp.quality = Quality::Legendary;
-        vamp.name = "Vampire's 10mm Pistol";
-        vamp.properties = {{Property::Vampires, 3, 3}};
-        const float plain = duel(nullptr, nullptr), better = duel(&master, nullptr);
-        int healed = 0;
-        duel(&vamp, &healed);
-        std::printf("dummy killed in %.1f s plain, %.1f s with +80%% damage; Vampire's healed %d\n", plain, better, healed);
-        CHECK(better < plain * 0.8f);
-        CHECK(healed > 0);
+        const Duel plain = duel(pistol, nullptr, nullptr, 400, 0, CreatureKind::Human);
+        const LootItem cruel = with({{Property::EnhancedDamage, 100, 100}});
+        const Duel better = duel(pistol, &cruel, nullptr, 400, 0, CreatureKind::Human);
+        const LootItem vsRobots = with({{Property::VsRobots, 100, 100}});
+        const Duel onRobot = duel(pistol, &vsRobots, nullptr, 400, 0, CreatureKind::Robot);
+        const Duel onHuman = duel(pistol, &vsRobots, nullptr, 400, 0, CreatureKind::Human);
+        std::printf("dummy down in %.1f s plain, %.1f s with +100%% damage; +100%% vs robots: %.1f s on a robot, %.1f s on a man\n",
+                    plain.seconds, better.seconds, onRobot.seconds, onHuman.seconds);
+        CHECK(better.seconds < plain.seconds * 0.75f);
+        CHECK(onRobot.seconds < onHuman.seconds * 0.75f);
+        // EMP harms robots only.
+        const LootItem emp = with({{Property::EmpDamage, 40, 40}});
+        CHECK(duel(pistol, &emp, nullptr, 400, 0, CreatureKind::Robot).seconds < duel(pistol, &emp, nullptr, 400, 0, CreatureKind::Human).seconds * 0.6f);
+        // Crushing blow takes big bites out of a big monster.
+        const LootItem crush = with({{Property::CrushingBlow, 50, 50}});
+        const Duel crushed = duel(pistol, &crush, nullptr, 2000, 0, CreatureKind::Animal);
+        CHECK(logHas(crushed, "a crushing blow") && crushed.seconds < duel(pistol, nullptr, nullptr, 2000, 0, CreatureKind::Animal).seconds * 0.5f);
+        // Open wounds bleed; poison and burning keep hurting.
+        const LootItem bleed = with({{Property::OpenWounds, 100, 100}, {Property::Incendiary, 30, 30}});
+        CHECK(duel(pistol, &bleed, nullptr, 400, 0, CreatureKind::Human).seconds < plain.seconds * 0.85f);
+        // Leech and Vampire's heal the wielder.
+        const LootItem vamp = with({{Property::Vampires, 3, 3}, {Property::LifeLeech, 5, 5}});
+        CHECK(duel(pistol, &vamp, nullptr, 400, 0, CreatureKind::Human).heroLife > 50);
+        // Slow, fear and knockback show in the log.
+        const LootItem control = with({{Property::Knockback, 100, 100}});
+        CHECK(logHas(duel(knife, &control, nullptr, 200, 1, CreatureKind::Human, 100, 9, true), "is knocked back"));
+        // Thorns hurt a melee attacker; Life Saving keeps the wearer up once.
+        const LootItem thorny = with({{Property::Thorns, 20, 20}}, true);
+        CHECK(logHas(duel(pistol, nullptr, &thorny, 400, 5, CreatureKind::Human, 100, 9, true), "from Hero's armour"));
+        const LootItem saver = with({{Property::LifeSaving, 50, 50}}, true);
+        const Duel saved = duel(pistol, nullptr, &saver, 3000, 30, CreatureKind::Human, 20, 9, true);
+        CHECK(logHas(saved, "armour saves a life"));
+        // Damage reduced and "less from" a kind make the wearer last longer.
+        const LootItem warded = with({{Property::ReduceVsHumans, 50, 50}, {Property::DamageReduced, 5, 5}}, true);
+        const Duel bare = duel(knife, nullptr, nullptr, 100000, 20, CreatureKind::Human, 100, 9, true);
+        const Duel guarded = duel(knife, nullptr, &warded, 100000, 20, CreatureKind::Human, 100, 9, true);
+        std::printf("hero lasts %.1f s bare, %.1f s with 50%% less from humans and 5 damage reduced\n", bare.seconds, guarded.seconds);
+        CHECK(guarded.seconds > bare.seconds * 1.5f);
     }
-    // Luck as magic find.
     CHECK(magicFindFromLuck(5) == 0 && magicFindFromLuck(10) == 25 && magicFindFromLuck(2) == 0);
     if (failures) return 1;
     std::printf("loot: ok\n");

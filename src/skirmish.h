@@ -17,6 +17,7 @@
 #include "level.h"
 #include "lighting.h"
 #include "aipackets.h"
+#include "lootstats.h"
 #include "noise.h"
 #include "perception.h"
 #include "perks.h"
@@ -24,6 +25,10 @@
 #include "stats.h"
 
 namespace canaveral {
+
+// What a critter is, for gear that does more against (or protects from) a kind: from Fallout's kill types.
+enum class CreatureKind { Human, Mutant, Ghoul, Robot, Animal, Insect, Alien, Plant };
+CreatureKind creatureKindFromKillType(int killType);
 
 struct Weapon {
     std::string name = "Fists";
@@ -36,16 +41,7 @@ struct Weapon {
     int ammoMultiplier = 1, ammoDivisor = 1, ammoResistance = 0;  // from the loaded ammunition
     int minStrength = 0;
     int animationCode = 0;  // Fallout's weapon animation set (0 none, 1 knife, ... 5 pistol, 7 rifle)
-    // What a dropped weapon's affixes add (loot.h); all zero on a plain weapon.
-    int enhancedDamage = 0;           // percent
-    int addedMin = 0, addedMax = 0;   // flat damage
-    int attackRatingPercent = 0;
-    int criticalChance = 0;           // percent
-    int lifeLeech = 0;                // percent of damage dealt
-    DamageType energyType = DamageType::Fire;
-    int energyMin = 0, energyMax = 0; // added damage of energyType
-    int legendary = -1;               // a Property (loot.h) of the legendary kind, -1: none
-    int legendaryMin = 0, legendaryMax = 0;
+    LootStats loot;  // what a dropped weapon's affixes add (loot.h); all zero on a plain weapon
     std::string quality;              // "Magic", "Unique", ...: empty on a plain weapon
 };
 
@@ -57,6 +53,13 @@ struct Critter {
     Special special;
     int maxHitPoints = 20, hitPoints = 20;
     int level = 1;       // character level, or monster level (balance.h)
+    CreatureKind kind = CreatureKind::Human;  // what damage "against humans", "against robots" ... counts it as
+    LootStats gear;      // what its worn armour and wielded weapon give their wearer (loot.h)
+    // Running effects of gear: bleeding and burning (damage per second, seconds left), slowed, frightened, Furious
+    // stacks, the once-a-fight saves, and when it last moved (Cavalier's, Sentinel's, Chameleon).
+    float dotPerSecond = 0, dotSeconds = 0, slowSeconds = 0, fearSeconds = 0, regenCarry = 0, lastMoved = -100;
+    int furiousTarget = -1, furiousStacks = 0;
+    bool lifeSavingUsed = false, autoStimUsed = false;
     bool character = false;  // the player or a companion (character.h); everyone else is a monster to balance.h
     int armorClass = 5;  // Agility plus armour
     std::array<int, kDamageTypes> threshold{}, resistance{};
@@ -163,6 +166,9 @@ private:
     void hurt(int victim, int attacker, int damage);
     void noise(int tile, NoiseKind kind);
     void stepToward(int i, int tile, bool away);
+    int mitigate(int victim, int attacker, int damage);
+    void afflict(int victim, int damage, float seconds);
+    int rollRange(int lo, int hi);
     bool occupied(int tile, int except) const;
     void say(const std::string& s);
 

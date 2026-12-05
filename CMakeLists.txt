@@ -35,6 +35,7 @@ add_library(canaveral_core STATIC
     src/character.cpp
     src/balance.cpp
     src/loot.cpp
+    src/lootdata.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp
@@ -147,6 +148,9 @@ target_link_libraries(map_scripts canaveral_core)
 # Fallout 2's random encounter tables from your install: encounter_check <Fallout 2 folder> [table]
 add_executable(encounter_check tests/encounter_check.cpp)
 target_link_libraries(encounter_check canaveral_core)
+# The loot catalogue: loot_catalog > docs/CANAVERAL_LOOT.md
+add_executable(loot_catalog tests/loot_catalog.cpp)
+target_link_libraries(loot_catalog canaveral_core)
 # Travel the world map from your install: world_travel <Fallout 2 folder> <from> <to> [level] [seed] [avoid %]
 add_executable(world_travel tests/world_travel.cpp)
 target_link_libraries(world_travel canaveral_core)

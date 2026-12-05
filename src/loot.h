@@ -1,23 +1,25 @@
-// Weapons that drop the way Diablo II's do (the owner's ruling): every weapon a monster drops has a quality and an
-// item level (the monster's level), and the better qualities carry affixes with Fallout's flavour.
+// Weapons and armour that drop the way Diablo II's do (the owner's ruling): every piece a monster drops has a quality
+// and an item level (the monster's level), and the better qualities carry affixes with Fallout's flavour and Diablo
+// II's families and tiers.
 //
-//   Normal     white   the plain Fallout weapon
-//   Magic      blue    a prefix, a suffix or both ("Hardened 10mm Pistol of Leeching")
-//   Rare       yellow  three to six affixes and a made-up name ("Rust Fang", a Hunting Rifle)
-//   Legendary  orange  one Fallout 4 style starred effect (Two Shot, Instigating, Explosive, Executioner's,
-//                      Penetrating, Vampire's) and one to three affixes: "Two Shot Assault Rifle"
-//   Unique     gold    named weapons from across the series with fixed powers, each on the closest Fallout 2 weapon
-//                      (That Gun on the .223 Pistol, Lucky on the .44 Magnum Revolver, Ratslayer on the Hunting Rifle)
+//   Normal     white   the plain Fallout weapon or armour
+//   Magic      blue    a prefix, a suffix or both ("Vicious 10mm Pistol of the Leech", "Ruby Leather Armor of the Fox")
+//   Rare       yellow  three to six affixes and a made-up name ("Rust Fang", a Hunting Rifle; "Ash Hide", armour)
+//   Legendary  orange  one Fallout 4 / 76 starred effect (Two Shot, Instigating, Bloodied, Bolstering, Sentinel's...) and
+//                      one to three affixes: "Two Shot Assault Rifle", "Bolstering Combat Armor"
+//   Unique     gold    named weapons and armour from across the series with fixed powers, each on the closest Fallout 2
+//                      piece (lootdata.cpp lists them with the game they come from)
 //
-// Affixes have tiers that unlock with item level, like Diablo II's: a level-3 raider drops "Sturdy" (+10-20%
-// damage), a level-20 one "Masterwork" (+60-80%). Luck is magic find. A weapon's properties change the combat
-// Weapon it becomes (applyLoot) and, for SPECIAL and life, its wielder.
+// Affixes come in Diablo II's families, each with tiers that unlock with item level (Jagged to Cruel damage, the
+// Jackal to the Whale for life, Sturdy to Godly defense, Shimmering to Chromatic resist all...). Luck is magic find;
+// gear adds more. Every property works in a fight (skirmish.cpp) or on its wearer (applyLootToWielder).
 #pragma once
 
 #include <random>
 #include <string>
 #include <vector>
 
+#include "lootstats.h"
 #include "protos.h"
 #include "skirmish.h"
 
@@ -25,85 +27,99 @@ namespace canaveral {
 
 enum class Quality { Normal, Magic, Rare, Legendary, Unique };
 const char* qualityName(Quality q);
-
-enum class Property {
-    EnhancedDamage,  // percent
-    AddedDamage,     // flat, min..max of the roll below
-    AttackRating,    // percent
-    AttackSpeed,     // percent faster
-    CriticalChance,  // percent
-    LifeLeech,       // percent of damage dealt
-    FireDamage, ElectricalDamage, PlasmaDamage,  // added damage of that kind (min..max)
-    Range,           // hexes
-    Strength, Agility, Perception, Luck,  // added to SPECIAL while wielded
-    Life,            // added to maximum life while wielded
-    MagicFind,       // percent
-    // Legendary effects (Fallout 4's stars): one per weapon.
-    TwoShot,         // a second projectile: another damage roll at 75%
-    Instigating,     // double damage against a target at full health
-    Explosive,       // each hit also bursts for `min..max` on everyone within a hex of the target
-    Executioners,    // +50% damage against a target under a third of its life
-    Penetrating,     // ignores this percent of the target's damage resistance
-    Vampires,        // heals this percent of each hit
-    Count
-};
+const char* propertyName(Property p);  // its identifier ("EnhancedDamage"), as the data tables write it
 
 struct ItemProperty {
     Property property = Property::EnhancedDamage;
-    int min = 0, max = 0;  // the rolled value is `min` for one-number properties; both for damage ranges
+    int min = 0, max = 0;  // the rolled value is `min` for one-number properties; both for ranges
 };
 
-// One weapon in the world: its Fallout prototype, quality, item level, name and rolled properties.
+// Where an affix or effect can appear.
+enum Slot : int { kMelee = 1, kRanged = 2, kWeapon = 3, kArmor = 4, kAnySlot = 7 };
+
+// An affix: its name, the properties it gives, the item level it needs, its roll, its family (one per item) and slots.
+struct Affix {
+    const char* name;
+    bool prefix;
+    Property property;
+    int level;
+    int lo, hi;            // the value's range (one-number properties), or the minimum's range for damage
+    int dlo, dhi;          // for damage ranges: the maximum's range (0: a one-number property)
+    int family;
+    int slots;
+    Property second = Property::Count;  // a second property (Diablo II's Sharp/Fine... add damage and attack rating)
+    int lo2 = 0, hi2 = 0;
+};
+const std::vector<Affix>& affixList();
+
+// A legendary effect: the star, the properties it gives (most one, some two), and where it can appear.
+struct LegendaryEffect {
+    const char* name;
+    int slots;
+    std::vector<ItemProperty> properties;
+    const char* source;  // "Fallout 4", "Fallout 76"
+};
+const std::vector<LegendaryEffect>& legendaryList();
+
+// A unique: its name, the Fallout 2 piece it is built on, the level it drops from, its fixed properties and the game
+// it comes from.
+struct UniqueItem {
+    std::string name, base;
+    int level;
+    std::vector<ItemProperty> properties;
+    std::string source;
+    std::string lore;  // one line on what it is in its own game
+};
+const std::vector<UniqueItem>& uniqueList();  // weapons and armour together
+
+// One piece in the world.
 struct LootItem {
     int32_t pid = -1;
+    bool armor = false;
     Quality quality = Quality::Normal;
     int itemLevel = 1;
-    std::string name;  // shown name: "Hardened 10mm Pistol of Leeching", "Rust Fang", "That Gun"
+    std::string name;  // "Vicious 10mm Pistol of the Leech", "Rust Fang", "That Gun"
     std::string base;  // the prototype's name
     std::vector<ItemProperty> properties;
     int value(Property p) const;  // sum of one-number properties of that kind (0 when none)
     bool has(Property p) const;
     // One line per property, as an item card shows them ("+35% Enhanced Damage", "Adds 3-9 Fire Damage").
     std::vector<std::string> describe() const;
+    LootStats stats() const;
 };
-
-// A unique: its name, the Fallout 2 weapon it is built on, its fixed properties and the level it can drop from.
-struct UniqueWeapon {
-    const char* name;
-    const char* base;
-    int level;
-    std::vector<ItemProperty> properties;
-};
-const std::vector<UniqueWeapon>& uniqueWeapons();
 
 struct DropChances {
-    int itemPercent = 25;        // a monster drops a weapon at all (on top of what it carries)
-    int magicFind = 0;           // percent, from Luck and gear: better qualities more often
+    int itemPercent = 25;   // a monster drops a weapon or armour at all (on top of what it carries)
+    int armorPercent = 40;  // of those, armour
 };
 
 class LootTable {
 public:
-    // The weapons that can drop: every weapon prototype that isn't hidden, a grenade, rock or quest piece.
+    // What can drop: every weapon and armour prototype that isn't hidden, thrown, a quest piece or a unique's own.
     void load(const ItemLibrary& items);
-    size_t baseCount() const { return bases_.size(); }
+    size_t baseCount() const { return weapons_.size() + armors_.size(); }
+    size_t weaponBaseCount() const { return weapons_.size(); }
+    size_t armorBaseCount() const { return armors_.size(); }
 
-    // Rolls a weapon of `itemLevel`: the base is picked among weapons near that level (by damage), then the quality
-    // (magic find raises the better ones), then its affixes or its unique. `pid` >= 0 forces the base.
-    LootItem roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid = -1) const;
-    // A quality rolled the Diablo II way: unique, legendary, rare, magic, else normal; better with level and magic find.
+    // Rolls a piece of `itemLevel`: weapon or armour, its base among those near that level, its quality (magic find
+    // raises the better ones), then its affixes, legendary effect or unique. `pid` >= 0 forces the base.
+    LootItem roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid = -1, int armorPercent = 40) const;
     static Quality rollQuality(int itemLevel, int magicFind, std::mt19937& rng);
-    // Rolls `quality` on a given base (for tests and set drops).
     LootItem make(const ItemProto& base, Quality quality, int itemLevel, std::mt19937& rng) const;
+    // A unique by name (tests, quest rewards), at its own level.
+    LootItem unique(const std::string& name) const;
 
 private:
-    std::vector<const ItemProto*> bases_;
+    std::vector<const ItemProto*> weapons_, armors_;
     const ItemLibrary* items_ = nullptr;
 };
 
-// The combat weapon a loot item makes on top of its plain one (weaponFrom): damage, attack rating (as weapon
-// accuracy), speed, criticals, range, added energy damage and the legendary effect; and what it gives its wielder.
+// A weapon's properties onto the combat weapon (damage, attack rating, speed, criticals, range, added damage, the
+// on-hit and legendary effects: Weapon::loot) and onto its wielder; armour's onto its wearer.
 void applyLoot(const LootItem& item, Weapon* weapon);
 void applyLootToWielder(const LootItem& item, Critter* c);
+// Worn armour: its affixes raise the armour's Armor Class (Enhanced Defense counts against `baseArmorClass`).
+void applyArmorLoot(const LootItem& item, int baseArmorClass, Critter* c);
 // Magic find from Luck: 5% per point above 5, nothing below.
 int magicFindFromLuck(int luck);
 
