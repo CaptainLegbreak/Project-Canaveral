@@ -1,0 +1,45 @@
+// Elite monsters, after Diablo II's champions and unique monsters and Fallout 4's legendary enemies (the owner's
+// Diablo II ruling): now and then a group brings a pack of champions (blue names), a unique boss with its own name
+// and two or three modifiers leading its group as minions (gold), or a legendary enemy (Fallout 4's starred foe that
+// mutates once badly hurt: it heals and fights harder). They are tougher and hit harder, and drop more and better.
+//
+// Modifiers, Diablo II's with Fallout's flavour where it has one:
+//   Extra Strong (more damage), Extra Fast (moves and attacks faster), Stone Skin (resists and armour), Fire Enchanted
+//   (adds fire and bursts into flame when it dies), Lightning Enchanted (adds electrical damage), Multiple Shots
+//   (a second shot at three quarters), Glowing (a radiation aura that hurts whoever stands close: Fallout's glowing
+//   ones), Cursed (the hit target's attacks slow), Vampiric (steals life), Berserk (never runs, more damage as it
+//   bleeds).
+#pragma once
+
+#include <random>
+#include <string>
+#include <vector>
+
+#include "skirmish.h"
+
+namespace canaveral {
+
+enum class EliteRank { Normal, Champion, Unique, Legendary };
+enum class EliteMod { ExtraStrong, ExtraFast, StoneSkin, FireEnchanted, LightningEnchanted, MultipleShots, Glowing,
+                      Cursed, Vampiric, Berserk, Count };
+const char* eliteModName(EliteMod m);
+const char* eliteRankName(EliteRank r);
+
+// Turns a monster into an elite of `rank` with `mods`: more life, a higher level, its modifiers' effects (on its
+// weapon's loot stats and its gear, which the combat already reads), and a name for a unique.
+void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, std::mt19937& rng);
+// A unique boss's name: a Wasteland nickname and an epithet ("Rotgut the Unkillable").
+std::string uniqueMonsterName(const Critter& c, std::mt19937& rng);
+// Rolls `n` different modifiers (Multiple Shots only for a ranged attacker).
+std::vector<EliteMod> rollEliteMods(int n, bool ranged, std::mt19937& rng);
+
+// What an elite's death is worth in treasure: drop chance (percent, can be over 100 for more than one drop), extra
+// magic find, and the least quality a drop can be.
+struct EliteDrops {
+    int dropPercent = 25;
+    int magicFind = 0;
+    int minimumQuality = 0;  // a Quality (loot.h) as a number
+};
+EliteDrops eliteDrops(EliteRank rank);
+
+}  // namespace canaveral

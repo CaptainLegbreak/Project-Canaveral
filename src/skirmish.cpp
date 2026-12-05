@@ -161,6 +161,13 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
         v.hitPoints = std::min(v.maxHitPoints, v.hitPoints + v.maxHitPoints * v.gear[Property::AutoStim] / 100);
         say("  " + v.name + "'s armour injects a stimpak");
     }
+    // A legendary enemy mutates once it is badly hurt (Fallout 4): it heals and fights harder.
+    if (v.canMutate && v.hitPoints > 0 && v.hitPoints * 2 < v.maxHitPoints) {
+        v.canMutate = false;
+        v.hitPoints = v.maxHitPoints;
+        v.weapon.loot.add(Property::EnhancedDamage, 50, 50);
+        say(v.name + " mutates!");
+    }
     if (nonLethal_ && v.hitPoints <= 0) {
         v.hitPoints = 1;
         v.beaten = true;
@@ -191,6 +198,23 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
             if (n > 0) ground_.push_back({v.tile, pid, n});
         v.inventory.clear();
         if (onDeath_) onDeath_(*this, v, attacker);
+        // Fire Enchanted: the body bursts into flame.
+        if (v.deathBurst > 0) {
+            const int burst = v.deathBurst, at = v.tile, side = v.faction;
+            v.deathBurst = 0;
+            HexGrid g;
+            for (size_t j = 0; j < critters_.size(); ++j) {
+                Critter& n = critters_[j];
+                if (int(j) == victim || !n.alive() || n.escaped() || n.faction == side ||
+                    g.distance(g.posOf(n.tile), g.posOf(at)) > 1)
+                    continue;
+                const int fire = int(DamageType::Fire);
+                const int dmg = std::max(0, burst - n.threshold[fire]) * (100 - std::clamp(n.resistance[fire], 0, 90)) / 100;
+                if (dmg <= 0) continue;
+                say("  the corpse bursts into flame on " + n.name + " for " + std::to_string(dmg));
+                hurt(int(j), victim, dmg);
+            }
+        }
         // Life after each kill.
         if (attacker >= 0 && attacker != victim) {
             Critter& k = critters_[size_t(attacker)];
@@ -654,6 +678,18 @@ void Skirmish::step() {
             if (c.dotSeconds > 0) {
                 c.dotSeconds -= kTick;
                 c.regenCarry -= c.dotPerSecond * kTick;
+            }
+            // A glowing one's radiation aura burns every foe within two hexes.
+            if (c.auraPerSecond > 0 && c.fighting()) {
+                HexGrid g;
+                for (size_t j = 0; j < critters_.size(); ++j) {
+                    Critter& o = critters_[j];
+                    if (j == i || !o.fighting() || !factions_.hostile(c.faction, o.faction) ||
+                        g.distance(g.posOf(o.tile), g.posOf(c.tile)) > 2 || o.kind == CreatureKind::Robot)
+                        continue;
+                    o.regenCarry -= c.auraPerSecond * kTick * (100 - std::clamp(o.gear[Property::PoisonResist], 0, 90)) / 100.0f;
+                    if (o.lastAttacker < 0) o.lastAttacker = int(i);
+                }
             }
             const int regen = c.gear[Property::LifeRegen] + c.gear[Property::Regenerating];
             if (regen > 0 && c.fighting()) c.regenCarry += regen / 5.0f * kTick;

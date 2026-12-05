@@ -1,0 +1,114 @@
+#include "elites.h"
+
+#include <algorithm>
+
+namespace canaveral {
+namespace {
+using P = Property;
+}
+
+const char* eliteModName(EliteMod m) {
+    switch (m) {
+        case EliteMod::ExtraStrong: return "Extra Strong";
+        case EliteMod::ExtraFast: return "Extra Fast";
+        case EliteMod::StoneSkin: return "Stone Skin";
+        case EliteMod::FireEnchanted: return "Fire Enchanted";
+        case EliteMod::LightningEnchanted: return "Lightning Enchanted";
+        case EliteMod::MultipleShots: return "Multiple Shots";
+        case EliteMod::Glowing: return "Glowing";
+        case EliteMod::Cursed: return "Cursed";
+        case EliteMod::Vampiric: return "Vampiric";
+        case EliteMod::Berserk: return "Berserk";
+        case EliteMod::Count: break;
+    }
+    return "";
+}
+
+const char* eliteRankName(EliteRank r) {
+    switch (r) {
+        case EliteRank::Normal: return "";
+        case EliteRank::Champion: return "Champion";
+        case EliteRank::Unique: return "Unique";
+        case EliteRank::Legendary: return "Legendary";
+    }
+    return "";
+}
+
+std::vector<EliteMod> rollEliteMods(int n, bool ranged, std::mt19937& rng) {
+    std::vector<EliteMod> pool;
+    for (int k = 0; k < int(EliteMod::Count); ++k)
+        if (EliteMod(k) != EliteMod::MultipleShots || ranged) pool.push_back(EliteMod(k));
+    std::shuffle(pool.begin(), pool.end(), rng);
+    pool.resize(size_t(std::clamp(n, 0, int(pool.size()))));
+    return pool;
+}
+
+void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, std::mt19937& rng) {
+    if (rank == EliteRank::Normal) return;
+    c.elite = int(rank);
+    // Life and level: champions three times the life and two levels up, uniques four times and three, legendary
+    // enemies three times and two (and their mutation).
+    const int lifeTimes = rank == EliteRank::Unique ? 4 : 3;
+    c.maxHitPoints *= lifeTimes;
+    c.hitPoints = c.maxHitPoints;
+    c.level += rank == EliteRank::Unique ? 3 : 2;
+    c.experience *= rank == EliteRank::Unique ? 5 : 3;
+    c.weapon.loot.add(P::EnhancedDamage, 25, 25);  // every elite hits a little harder
+    if (rank == EliteRank::Legendary) c.canMutate = true;
+    const int lvl = std::max(1, c.level);
+    for (EliteMod m : mods) switch (m) {
+            case EliteMod::ExtraStrong: c.weapon.loot.add(P::EnhancedDamage, 75, 75); break;
+            case EliteMod::ExtraFast:
+                c.secondsPerHex *= 0.66f;
+                c.weapon.secondsPerAttack *= 0.75f;
+                break;
+            case EliteMod::StoneSkin:
+                c.armorClass += 20;
+                for (int& r : c.resistance) r = std::min(90, r + 25);
+                break;
+            case EliteMod::FireEnchanted:
+                c.weapon.loot.add(P::FireDamage, 2 + lvl / 2, 6 + lvl);
+                c.deathBurst = 10 + 2 * lvl;
+                break;
+            case EliteMod::LightningEnchanted: c.weapon.loot.add(P::ElectricalDamage, 1, 8 + 2 * lvl); break;
+            case EliteMod::MultipleShots: c.weapon.loot.add(P::TwoShot, 75, 75); break;
+            case EliteMod::Glowing: c.auraPerSecond = 2.0f + lvl / 4.0f; break;
+            case EliteMod::Cursed: c.weapon.loot.add(P::Slow, 50, 50); break;
+            case EliteMod::Vampiric: c.weapon.loot.add(P::LifeLeech, 15, 15); break;
+            case EliteMod::Berserk:
+                c.weapon.loot.add(P::Bloodied, 60, 60);
+                c.packet.fleeAtHealthPercent = 0;
+                c.packet.fleesWhenOutmatched = false;
+                break;
+            case EliteMod::Count: break;
+        }
+    if (rank == EliteRank::Unique) c.name = uniqueMonsterName(c, rng);
+    else if (rank == EliteRank::Legendary) c.name = "Legendary " + c.name;
+}
+
+std::string uniqueMonsterName(const Critter& c, std::mt19937& rng) {
+    static const char* kPeople[] = {"Rotgut", "Ironjaw", "Skullcap", "Grizzle", "Mad Dog", "Crusher", "Two-Bit",
+                                    "Gutter", "Pockmark", "Slagg", "Scab", "Lockjaw", "Hacksaw", "Cinder", "Dusty",
+                                    "Ma Barker", "Big Sal", "Knuckles", "Sledge", "Copperhead"};
+    static const char* kBeasts[] = {"Old Scar", "Bonegrinder", "Blackfang", "Mother", "the Hollow-Eyed",
+                                    "Shredder", "Ghostclaw", "Tusk", "Red Mange", "Gnasher"};
+    static const char* kEpithets[] = {"the Butcher", "the Glowing", "Who Never Sleeps", "the Unkillable",
+                                      "of the Wastes", "the Tyrant", "the Defiler", "the Hungry", "the Rad-Touched",
+                                      "the Collector", "the Mean", "the Slaver", "Twice-Dead", "the Bloated"};
+    auto pick = [&](const char* const* arr, size_t n) { return arr[std::uniform_int_distribution<size_t>(0, n - 1)(rng)]; };
+    const bool person = c.kind == CreatureKind::Human || c.kind == CreatureKind::Mutant || c.kind == CreatureKind::Ghoul;
+    if (!person) return std::string(pick(kBeasts, std::size(kBeasts))) + " the " + c.name;
+    return std::string(pick(kPeople, std::size(kPeople))) + " " + pick(kEpithets, std::size(kEpithets));
+}
+
+EliteDrops eliteDrops(EliteRank rank) {
+    switch (rank) {
+        case EliteRank::Normal: return {25, 0, 0};
+        case EliteRank::Champion: return {70, 50, 0};
+        case EliteRank::Unique: return {200, 150, 1};     // two drops, at least magic
+        case EliteRank::Legendary: return {100, 100, 3};  // a legendary (or better), as Fallout 4's always do
+    }
+    return {};
+}
+
+}  // namespace canaveral

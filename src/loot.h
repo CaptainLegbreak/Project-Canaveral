@@ -120,6 +120,9 @@ public:
     // The accessory slot a prototype fills (0: none).
     static int accessorySlot(const ItemProto& p);
     static Quality rollQuality(int itemLevel, int magicFind, std::mt19937& rng);
+    // A roll raised to at least `minimum` (an elite's drop: a unique boss's is at least Magic, a legendary enemy's at
+    // least Legendary).
+    LootItem rollAtLeast(int itemLevel, int magicFind, Quality minimum, std::mt19937& rng) const;
     LootItem make(const ItemProto& base, Quality quality, int itemLevel, std::mt19937& rng) const;
     // A unique by name (tests, quest rewards), at its own level.
     LootItem unique(const std::string& name) const;

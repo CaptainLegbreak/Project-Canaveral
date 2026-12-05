@@ -430,6 +430,18 @@ LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_
     return make(*base, q, lvl, rng);
 }
 
+LootItem LootTable::rollAtLeast(int itemLevel, int magicFind, Quality minimum, std::mt19937& rng) const {
+    LootItem it = roll(itemLevel, magicFind, rng);
+    if (it.pid < 0 || int(it.quality) >= int(minimum) || !items_) return it;
+    if (const ItemProto* base = items_->byPid(it.pid)) {
+        Quality q = minimum;
+        if (q == Quality::Legendary && (it.slot & kAccessory)) q = Quality::Rare;  // trinkets have no stars
+        if (q == Quality::Unique) q = Quality::Legendary;
+        return make(*base, q, itemLevel, rng);
+    }
+    return it;
+}
+
 void applyLoot(const LootItem& item, Weapon* w) {
     if (item.quality != Quality::Normal) w->quality = qualityName(item.quality);
     for (const ItemProperty& p : item.properties) w->loot.add(p.property, p.min, p.max);

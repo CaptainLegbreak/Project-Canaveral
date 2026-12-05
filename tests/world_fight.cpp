@@ -5,7 +5,8 @@
 // Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak|walk] [ambient light]
 //        [hostile: the map's people are raiders too] [radius: only the critters within this many hexes of the player]
 //        [encounter seed] [companion: a tribal warrior with a spear follows the player, set to stay close and to go
-//        for whoever attacks him, as Fallout 2's party settings put it]
+//        for whoever attacks him, as Fallout 2's party settings put it] [elites: every encounter group brings its elites
+//        (a unique boss, a champion pack or a legendary enemy) instead of now and then]
 // <MAP> may be "enc:<encounter table>" (Fallout 2, e.g. enc:DstN): the world map's table is rolled for a level-4
 // player, one of its maps is loaded and the encounter's groups stand around the player instead of the map's critters.
 // Or "trip:<from>><to>" (e.g. "trip:Den>Vault City"): the party walks the world map and the first encounter on
@@ -17,6 +18,7 @@
 #include "../src/encounters.h"
 #include "../src/worldmap.h"
 #include "../src/font.h"
+#include "../src/elites.h"
 #include "../src/loot.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
@@ -160,13 +162,17 @@ int main(int argc, char** argv) {
     std::mt19937 lootRng(argc > 10 ? unsigned(std::atoi(argv[10])) * 7919u : 5u);
     s.setOnDeath([&](Skirmish& sk, const Critter& dead, int killer) {
         if (dead.character || killer < 0 || !sk.critters()[size_t(killer)].character) return;
-        DropChances dc;
-        if (std::uniform_int_distribution<int>(1, 100)(lootRng) > dc.itemPercent) return;
-        const LootItem it = lootTable.roll(dead.level, magicFindFromLuck(sk.critters()[0].special[Stat::Luck]), lootRng);
-        if (it.pid < 0) return;
-        drops.push_back(it);
-        sk.ground().push_back({dead.tile, it.pid, 1, int(drops.size()) - 1});
-        std::printf("  %s drops [%s] %s\n", dead.name.c_str(), qualityName(it.quality), it.name.c_str());
+        // Elites drop more and better (elites.h): a unique boss twice, a legendary enemy something legendary.
+        const EliteDrops ed = eliteDrops(EliteRank(dead.elite));
+        for (int chance = ed.dropPercent; chance > 0; chance -= 100) {
+            if (std::uniform_int_distribution<int>(1, 100)(lootRng) > chance) continue;
+            const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]) + ed.magicFind;
+            const LootItem it = lootTable.rollAtLeast(dead.level, mf, Quality(ed.minimumQuality), lootRng);
+            if (it.pid < 0) continue;
+            drops.push_back(it);
+            sk.ground().push_back({dead.tile, it.pid, 1, int(drops.size()) - 1});
+            std::printf("  %s drops [%s] %s\n", dead.name.c_str(), qualityName(it.quality), it.name.c_str());
+        }
     });
     Critter hero;
     hero.name = "Chosen One";
@@ -361,6 +367,18 @@ int main(int argc, char** argv) {
             const int distance = grp->distance > 0 ? grp->distance : std::max(4, hero.special[Stat::Perception] + 2);
             auto freeHex = [&](int t) { return open(t) && std::find(taken.begin(), taken.end(), t) == taken.end(); };
             const auto tiles = placeGroup(*grp, int(living.size()), hero.tile, distance, freeHex, erng);
+            // Elites (elites.h): a unique boss leading the group, a champion pack, or one legendary enemy.
+            const bool forceElites = argc > 12 && std::string(argv[12]) == "elites";
+            const int eliteRoll = std::uniform_int_distribution<int>(1, 100)(erng);
+            EliteRank packRank = EliteRank::Normal;
+            if (rolled->ambush) packRank = eliteRoll <= 6    ? EliteRank::Unique
+                                                : eliteRoll <= 16 ? EliteRank::Champion
+                                                : eliteRoll <= 20 ? EliteRank::Legendary
+                                                                  : EliteRank::Normal;
+            if (forceElites) packRank = partIndex % 3 == 0 ? EliteRank::Unique : partIndex % 3 == 1 ? EliteRank::Champion : EliteRank::Legendary;
+            const int packSize = packRank == EliteRank::Champion ? std::min<int>(3, int(living.size())) : 1;
+            const auto packMods = rollEliteMods(packRank == EliteRank::Unique ? 3 : 1, true, erng);
+            int elitesMade = 0;
             // The dead the group left behind lie where the line says (or a little further out), with what they
             // carried on the ground beside them.
             for (const SpawnedCritter& sc : dead) {
@@ -425,6 +443,16 @@ int main(int argc, char** argv) {
                 c.packet.usesChems = c.chems > 0;
                 if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;
                 if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
+                if (packRank != EliteRank::Normal && elitesMade < packSize && c.faction != s.factions().find("Captives") &&
+                    it->second->killType != 2) {
+                    std::vector<EliteMod> mods = packMods;
+                    if (!c.weapon.ranged) mods.erase(std::remove(mods.begin(), mods.end(), EliteMod::MultipleShots), mods.end());
+                    makeElite(c, packRank, mods, erng);
+                    ++elitesMade;
+                    std::printf("  %s %s:", eliteRankName(packRank), c.name.c_str());
+                    for (EliteMod m : mods) std::printf(" %s;", eliteModName(m));
+                    std::printf("\n");
+                }
                 std::printf("  %s (%s, %s, level %d%s)", c.name.c_str(), grp->name.c_str(), own ? own->name.c_str() : "?",
                             c.level, c.faction == s.factions().find("Captives") ? ", a captive" : c.faction == f.find("Settlers") ? ", stays out of it" : "");
                 for (const std::string& t : took) std::printf(" %s;", t.c_str());
@@ -541,16 +569,41 @@ int main(int argc, char** argv) {
         opt.light = &light;
         Image img = r.render(map, scene, e, opt);
         missing = std::max(missing, r.missingArt());
-        // Dropped weapons and armour show their names in their quality's colour, as Diablo II's do on the ground.
+        // Elites' names above them: champions blue, unique bosses gold, legendary enemies orange (Diablo II's colours).
         if (haveFont)
+            for (const Critter& c : s.critters()) {
+                if (!c.elite || !c.alive() || c.escaped()) continue;
+                static const Rgb kElite[] = {{0, 0, 0}, {110, 110, 255}, {200, 180, 120}, {255, 160, 40}};
+                const ScreenPos p = g.centerOnScreen(g.posOf(c.tile));
+                const std::string label = c.elite == 3 ? "* " + c.name + " *" : c.name;
+                const int x = p.x - img.origin.x - font.textWidth(label) / 2, y = p.y - img.origin.y - 80;
+                if (x >= 0 && y >= 0 && x < img.width && y < img.height) font.draw(img, x, y, label, kElite[c.elite]);
+            }
+        // Dropped weapons and armour show their names in their quality's colour, as Diablo II's do on the ground.
+        if (haveFont) {
+            // Labels that would overlap stack upwards, as Diablo II's do.
+            struct Box { int x, y, w, h; };
+            std::vector<Box> placed;
             for (const GroundItem& gi : s.ground()) {
                 if (gi.loot < 0) continue;
                 const LootItem& it = drops[size_t(gi.loot)];
                 static const Rgb kColour[] = {{210, 210, 210}, {110, 110, 255}, {255, 255, 100}, {255, 160, 40}, {200, 180, 120}};
                 const ScreenPos c = g.centerOnScreen(g.posOf(gi.tile));
-                const int x = c.x - img.origin.x - font.textWidth(it.name) / 2, y = c.y - img.origin.y - 24;
-                if (x >= 0 && y >= 0 && x < img.width && y < img.height) font.draw(img, x, y, it.name, kColour[int(it.quality)]);
+                const int w = font.textWidth(it.name), h = font.height + 3;
+                const int x = c.x - img.origin.x - w / 2;
+                int y = c.y - img.origin.y - 24;
+                for (bool moved = true; moved;) {
+                    moved = false;
+                    for (const Box& b : placed)
+                        if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) {
+                            y = b.y - h;
+                            moved = true;
+                        }
+                }
+                placed.push_back({x, y, w, h});
+                if (x >= 0 && y >= 0 && x + w < img.width && y < img.height) font.draw(img, x, y, it.name, kColour[int(it.quality)]);
             }
+        }
         char name[512];
         std::snprintf(name, sizeof name, "%s/w%04d.ppm", argv[3], frames++);
         writePpm(img, name);

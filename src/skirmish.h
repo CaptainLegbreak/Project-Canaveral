@@ -60,6 +60,12 @@ struct Critter {
     float dotPerSecond = 0, dotSeconds = 0, slowSeconds = 0, fearSeconds = 0, regenCarry = 0, lastMoved = -100;
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
+    // Elites (elites.h): champion, unique or legendary; a radiation aura's damage per second to foes within two hexes
+    // (Glowing); fire bursting from its body when it dies (Fire Enchanted); a legendary enemy's one mutation.
+    int elite = 0;  // EliteRank as a number
+    float auraPerSecond = 0;
+    int deathBurst = 0;
+    bool canMutate = false;
     bool character = false;  // the player or a companion (character.h); everyone else is a monster to balance.h
     int armorClass = 5;  // Agility plus armour
     std::array<int, kDamageTypes> threshold{}, resistance{};
