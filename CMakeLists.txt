@@ -34,6 +34,7 @@ add_library(canaveral_core STATIC
     src/script.cpp
     src/scriptvm.cpp
     src/dialogue.cpp
+    src/scriptworld.cpp
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)
@@ -119,3 +120,6 @@ target_link_libraries(script_check canaveral_core)
 # Plays a conversation from the game's own script: dialogue_play <Fallout folder> <SCRIPT|all> [choices] [Intelligence]
 add_executable(dialogue_play tests/dialogue_play.cpp)
 target_link_libraries(dialogue_play canaveral_core)
+# Runs every map's scripts on arrival and reports what they do: map_scripts <Fallout folder> [MAP|all]
+add_executable(map_scripts tests/map_scripts.cpp)
+target_link_libraries(map_scripts canaveral_core)
