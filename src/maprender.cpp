@@ -1,6 +1,7 @@
 #include "maprender.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cctype>
 #include <climits>
 #include <cstdio>
@@ -20,6 +21,14 @@ std::string upper(std::string s) {
 std::string critterBase(const std::string& entry) {
     const size_t comma = entry.find(',');
     return comma == std::string::npos ? entry : entry.substr(0, comma);
+}
+
+// The second field of a critters.lst entry: the critter whose art stands in for moves this one has no art for (the
+// Chosen One's tribal art has no rifle, so with one in hand he is drawn as the jumpsuit art holding it, as in Fallout).
+int critterAlias(const std::string& entry) {
+    const size_t comma = entry.find(',');
+    if (comma == std::string::npos) return -1;
+    return std::atoi(entry.c_str() + comma + 1);
 }
 
 }  // namespace
@@ -87,6 +96,12 @@ const Frm* MapRenderer::objectArt(int32_t fid) {
             const std::string code = critterAnimationCode(anim, weapon);
             if (!code.empty() && !failed_.count(base + code + ".FRM"))
                 if (const Frm* f = load(critters_, base + code + ".FRM")) return f;
+            const int alias = critterAlias(lists_[type][index]);
+            if (!code.empty() && alias >= 0 && alias != index && alias < int(lists_[type].size())) {
+                const std::string other = "ART\\CRITTERS\\" + upper(critterBase(lists_[type][alias])) + code + ".FRM";
+                if (!failed_.count(other))
+                    if (const Frm* f = load(critters_, other)) return f;
+            }
             // Critters without a throwing move reach out with the use-item one instead.
             if (anim == 18)
                 if (const Frm* f = load(critters_, base + critterAnimationCode(11, 0) + ".FRM")) return f;
