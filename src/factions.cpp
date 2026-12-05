@@ -67,15 +67,24 @@ Factions Factions::canaveralDefaults() {
     return f;
 }
 
-int chooseTarget(const Factions& f, int myFaction, const std::vector<TargetCandidate>& candidates) {
+int chooseTarget(const Factions& f, int myFaction, const std::vector<TargetCandidate>& candidates, int who) {
     int best = -1, bestScore = 0, current = -1, currentScore = 0;
+    // Whoever is attacking the leader comes first when anyone is.
+    bool anyOnLeader = false;
+    if (who == 1)
+        for (const TargetCandidate& c : candidates)
+            anyOnLeader |= c.visible && c.hitPoints > 0 && c.attackingLeader && f.hostile(myFaction, c.faction);
     for (size_t i = 0; i < candidates.size(); ++i) {
         const TargetCandidate& c = candidates[i];
         if (!c.visible || c.hitPoints <= 0 || !f.hostile(myFaction, c.faction)) continue;
+        if (anyOnLeader && !c.attackingLeader) continue;
         int score = 100 - 4 * c.distance;
         if (c.attackingMe) score += 40;
         score += std::min(c.damageDealtToMe, 40);
         if (c.maxHitPoints > 0 && c.hitPoints * 10 < c.maxHitPoints * 3) score += 25;  // finish the wounded
+        if (who == 2) score += c.strength;                  // the strongest
+        if (who == 3) score += std::max(0, 100 - c.strength);  // the weakest
+        if (who == 4) score = 1000 - 10 * c.distance;        // the closest, whatever else
         score = std::max(score, 1);
         if (c.current) {
             current = int(i);

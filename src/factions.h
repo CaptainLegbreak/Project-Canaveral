@@ -53,9 +53,12 @@ struct TargetCandidate {
     int damageDealtToMe = 0;     // recently
     int hitPoints = 1, maxHitPoints = 1;
     bool current = false;        // the present target
+    bool attackingLeader = false;  // fighting the one this critter follows
+    int strength = 0;            // how dangerous: its hit points and weapon
 };
 
 // The index of the candidate to attack, or -1 when none is a visible enemy.
-int chooseTarget(const Factions& f, int myFaction, const std::vector<TargetCandidate>& candidates);
+// `who` (a companion's setting, ai.h) narrows or reweights the choice.
+int chooseTarget(const Factions& f, int myFaction, const std::vector<TargetCandidate>& candidates, int who = 0);
 
 }  // namespace canaveral

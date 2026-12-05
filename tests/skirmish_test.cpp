@@ -188,6 +188,56 @@ int main() {
         CHECK(beaten == 1 && dead == 0 && s.sidesStanding() <= 1);
     }
 
+    // Companions: one set to stay close keeps within three hexes of the player while he walks off; one set to stay
+    // never moves; one set to go for whoever attacks the player picks that raider over a nearer one.
+    {
+        HexGrid g;
+        const LevelElevation le = openLevel();
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 3);
+        Critter player = raider("Chosen One", g.tileOf({60, 140}));
+        player.faction = f.find("Player");
+        player.goal = g.tileOf({60, 170});
+        const int p = s.add(player);
+        Critter dog = gecko("Dogmeat", g.tileOf({62, 140}));
+        dog.faction = f.find("Player");
+        dog.packet.leader = p;
+        dog.packet.distance = CompanionDistance::StayClose;
+        const int d = s.add(dog);
+        Critter guard = raider("Sulik", g.tileOf({58, 140}));
+        guard.faction = f.find("Player");
+        guard.packet.leader = p;
+        guard.packet.distance = CompanionDistance::Stay;
+        const int k = s.add(guard);
+        int worst = 0;
+        for (int t = 0; t < 25 * 12; ++t) {
+            s.step();
+            worst = std::max(worst, g.distance(g.posOf(s.critters()[size_t(d)].tile), g.posOf(s.critters()[size_t(p)].tile)));
+        }
+        CHECK(s.critters()[size_t(p)].tile == player.goal);
+        CHECK(worst <= kStayCloseHexes + 2);  // a step behind at most while he walks
+        CHECK(g.distance(g.posOf(s.critters()[size_t(d)].tile), g.posOf(player.goal)) <= kStayCloseHexes);
+        CHECK(s.critters()[size_t(k)].tile == guard.tile);
+    }
+    {
+        Factions f = Factions::canaveralDefaults();
+        std::vector<TargetCandidate> c(3);
+        for (auto& x : c) {
+            x.faction = f.find("Raiders");
+            x.visible = true;
+            x.hitPoints = x.maxHitPoints = 30;
+        }
+        c[0].distance = 2;  // close, minding its own business
+        c[1].distance = 9;  // shooting at the player
+        c[1].attackingLeader = true;
+        c[2].distance = 5;
+        c[2].strength = 90;
+        CHECK(chooseTarget(f, f.find("Player"), c, int(AttackWho::Any)) == 0);
+        CHECK(chooseTarget(f, f.find("Player"), c, int(AttackWho::AttackingLeader)) == 1);
+        CHECK(chooseTarget(f, f.find("Player"), c, int(AttackWho::Strongest)) == 2);
+        CHECK(chooseTarget(f, f.find("Player"), c, int(AttackWho::Closest)) == 0);
+    }
+
     if (failures) return 1;
     std::printf("skirmish: ok\n");
     return 0;

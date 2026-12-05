@@ -4,6 +4,8 @@
 // Drawn five times a second around the player with the critters' own animations; frames checked for missing art.
 // Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak|walk] [ambient light]
 //        [hostile: the map's people are raiders too] [radius: only the critters within this many hexes of the player]
+//        [encounter seed] [companion: a tribal warrior with a spear follows the player, set to stay close and to go
+//        for whoever attacks him, as Fallout 2's party settings put it]
 // <MAP> may be "enc:<encounter table>" (Fallout 2, e.g. enc:DstN): the world map's table is rolled for a level-4
 // player, one of its maps is loaded and the encounter's groups stand around the player instead of the map's critters.
 // Or "trip:<from>><to>" (e.g. "trip:Den>Vault City"): the party walks the world map and the first encounter on
@@ -134,9 +136,11 @@ int main(int argc, char** argv) {
     for (const CritterProto& c : crits.critters()) byPid[c.pid] = &c;
 
     // The hero.
-    int32_t heroFid = -1;
+    int32_t heroFid = -1, companionFid = -1;
     if (critterDat->read("ART\\CRITTERS\\CRITTERS.LST", &b)) {
         const auto names = parseList(b);
+        for (size_t i = 0; i < names.size() && companionFid < 0; ++i)
+            if (names[i].compare(0, 6, "nmwarr") == 0) companionFid = int32_t(i);  // a tribal warrior
         for (const char* want : {"hmwarr", "hmjmps"})
             for (size_t i = 0; i < names.size() && heroFid < 0; ++i)
                 if (names[i].compare(0, 6, want) == 0) heroFid = int32_t((1u << 24) | uint32_t(i));
@@ -234,6 +238,41 @@ int main(int argc, char** argv) {
         hero.goal = goal;
     }
     s.add(hero);
+    if (argc > 11 && std::string(argv[11]) == "companion") {
+        Special sp;
+        sp[Stat::Strength] = 8;
+        sp[Stat::Endurance] = 7;
+        sp[Stat::Intelligence] = 3;
+        sp[Stat::Agility] = 7;  // 40
+        Character pal;
+        std::string why;
+        if (Character::create("Sulik", sp, {}, {Skill::Melee, Skill::Unarmed, Skill::Throwing}, &pal, &why)) {
+            pal.addExperience(experienceForLevel(3));
+            pal.raiseSkill(Skill::Melee, 1000);
+            if (const ItemProto* spear = items.byName("Spear")) {
+                pal.give(spear->pid);
+                pal.wield(spear->pid);
+            }
+            if (const ItemProto* st = items.byName("Healing Powder")) pal.give(st->pid, 2);
+            Critter c = pal.fighting(items);
+            c.faction = hero.faction;
+            c.fid = companionFid >= 0 ? companionFid : hero.fid;
+            c.packet.leader = 0;
+            c.packet.distance = CompanionDistance::StayClose;
+            c.packet.attackWho = AttackWho::AttackingLeader;
+            c.packet.preferredRange = 1;
+            // Beside the player, on the first open hex.
+            for (int d = 0; d < kHexDirCount && c.tile < 0; ++d) {
+                const HexPos p = g.neighbor(g.posOf(hero.tile), static_cast<HexDir>(d));
+                if (g.contains(p) && !(level.elevations[e].block[g.tileOf(p)] & kBlockMove)) c.tile = g.tileOf(p);
+            }
+            if (c.tile >= 0) {
+                s.add(c);
+                std::printf("Sulik follows: level %d, %d hit points, Melee %d%%, %s\n", pal.level(), pal.maxHitPoints(),
+                            pal.skill(Skill::Melee), c.weapon.name.c_str());
+            }
+        }
+    }
     const LightMap light = computeLights(contents, e, &level.elevations[e], ambient);
     s.setLight(&light);
     // The map's critters on this elevation, where the world has them.

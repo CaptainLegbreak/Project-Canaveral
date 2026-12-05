@@ -93,6 +93,9 @@ void Skirmish::perceive(int i) {
         c.attackingMe = me.lastAttacker == int(j);
         c.damageDealtToMe = c.attackingMe ? me.damageTaken : 0;
         c.current = me.target == int(j);
+        const int lead = me.packet.leader;
+        c.attackingLeader = lead >= 0 && lead < int(critters_.size()) && (o.target == lead || critters_[size_t(lead)].lastAttacker == int(j));
+        c.strength = std::min(100, o.hitPoints + 2 * (o.weapon.minDamage + o.weapon.maxDamage));
         if (v > best) {
             best = v;
             bestTile = o.tile;
@@ -100,7 +103,7 @@ void Skirmish::perceive(int i) {
     }
     me.meter.update(kTick, best, bestTile);
     me.sinceSeen = best > 0 ? 0 : me.sinceSeen + kTick;
-    const int t = chooseTarget(factions_, me.faction, cands);
+    const int t = chooseTarget(factions_, me.faction, cands, int(me.packet.attackWho));
     if (t >= 0) me.target = t;
     else if (me.target >= 0 && !critters_[me.target].alive()) me.target = -1;
 }
@@ -348,7 +351,28 @@ void Skirmish::act(int i) {
         stepToward(i, me.goal, false);
         return;
     }
-    const AiDecision d = decide(me.packet, s);
+    AiDecision d = decide(me.packet, s);
+    // A companion's place: "stay" never moves; "stay close" comes back to the leader when it strays more than three
+    // hexes (and fights only from there); out of a fight it follows the leader instead of wandering.
+    const int lead = me.packet.leader;
+    const bool leaderHere = lead >= 0 && lead < int(critters_.size()) && lead != i && critters_[size_t(lead)].fighting();
+    if (me.packet.distance == CompanionDistance::Stay && (d.action == AiAction::MoveTo || d.action == AiAction::TakeCover ||
+                                                          (d.action == AiAction::Attack && hasTarget &&
+                                                           s.targetDistance > me.weapon.range)))
+        d.action = AiAction::Wait;
+    if (leaderHere && d.mode != AiMode::Flee && me.packet.distance != CompanionDistance::Stay) {
+        const int fromLeader = g.distance(g.posOf(me.tile), g.posOf(critters_[size_t(lead)].tile));
+        const bool close = me.packet.distance == CompanionDistance::StayClose;
+        const bool idle = d.mode == AiMode::Idle || d.action == AiAction::Wait;
+        if ((close && fromLeader > kStayCloseHexes && !(d.action == AiAction::Attack && s.targetDistance <= me.weapon.range &&
+                                                       s.targetVisible)) ||
+            (idle && fromLeader > 2)) {
+            stepToward(i, critters_[size_t(lead)].tile, false);
+            return;
+        }
+        if (d.mode == AiMode::Idle) return;  // by the leader: no wandering off
+    }
+
     if (d.mode == AiMode::Flee) {
         // Out of everyone's reach: it gets away and leaves the fight.
         int nearest = 1000;

@@ -29,6 +29,14 @@ enum class AiAction {
 };
 
 // What kind of fighter a critter is: Fallout's AI packets, reduced to the knobs Canaveral uses.
+// Who a companion goes for: Fallout 2's "attack who" (anyone; whoever is attacking the leader; the strongest; the
+// weakest; the closest).
+enum class AttackWho { Any, AttackingLeader, Strongest, Weakest, Closest };
+// Where it stays: close to the leader (within three hexes), charging in, sniping from range, on its own, or where it
+// stands.
+enum class CompanionDistance { OnYourOwn, StayClose, Charge, Snipe, Stay };
+constexpr int kStayCloseHexes = 3;
+
 struct AiPacket {
     int fleeAtHealthPercent = 25;     // run away at or below this much health left (0: never)
     int stimpakAtHealthPercent = 50;  // heal at or below this (0: never)
@@ -39,6 +47,10 @@ struct AiPacket {
     bool fleesWhenOutmatched = true;
     int preferredRange = 1;           // hexes it tries to fight from (1: melee)
     float searchSeconds = 20.0f;      // how long it searches before calming down
+    // Fallout 2's party member settings (the companion's combat control panel).
+    AttackWho attackWho = AttackWho::Any;
+    CompanionDistance distance = CompanionDistance::OnYourOwn;
+    int leader = -1;  // the critter it follows (the player), -1: nobody
 };
 
 struct AiSituation {
