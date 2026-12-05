@@ -10,6 +10,39 @@ namespace canaveral {
 DialogueHost::DialogueHost(DatArchive& dat, std::vector<std::string> scriptNames, Special player, Skills skills)
     : dat_(dat), scriptNames_(std::move(scriptNames)), player_(player), skills_(std::move(skills)) {}
 
+std::vector<std::pair<std::string, int32_t>> parseGameVariables(const std::string& text) {
+    std::vector<std::pair<std::string, int32_t>> out;
+    size_t p = 0;
+    while (p < text.size()) {
+        size_t e = text.find('\n', p);
+        if (e == std::string::npos) e = text.size();
+        std::string line = text.substr(p, e - p);
+        p = e + 1;
+        const size_t comment = line.find("//");
+        if (comment != std::string::npos) line.resize(comment);
+        const size_t assign = line.find(":=");
+        if (assign == std::string::npos) continue;
+        std::string name = line.substr(0, assign);
+        while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) name.pop_back();
+        size_t a = 0;
+        while (a < name.size() && std::isspace(static_cast<unsigned char>(name[a]))) ++a;
+        out.push_back({name.substr(a), int32_t(std::atoi(line.c_str() + assign + 2))});
+    }
+    return out;
+}
+
+bool DialogueHost::loadGlobals() {
+    std::vector<uint8_t> b;
+    if (!dat_.read("DATA\\VAULT13.GAM", &b)) return false;
+    const auto vars = parseGameVariables(std::string(b.begin(), b.end()));
+    globalNames_.clear();
+    for (size_t i = 0; i < vars.size(); ++i) {
+        globalNames_.push_back(vars[i].first);
+        global_[int(i)] = vars[i].second;
+    }
+    return !vars.empty();
+}
+
 std::string DialogueHost::message(int list, int number) {
     // List n is scripts.lst's line n (counting from 1): its dialogue file.
     auto it = lists_.find(list);

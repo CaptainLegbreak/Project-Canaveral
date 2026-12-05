@@ -61,6 +61,7 @@ int main(int argc, char** argv) {
         if (!parseIntScript(code, &s) || !s.procedure("talk_p_proc")) continue;
         ++total;
         DialogueHost host(*dat, names, pc, Skills(pc));
+        host.loadGlobals();
         size_t turn = 0;
         host.chooser = [&](const DialogueTurn& t) {
             if (all) return turn++ < 6 ? 0 : -1;

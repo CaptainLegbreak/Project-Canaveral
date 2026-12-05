@@ -3,8 +3,9 @@
 // dim characters), and gsay_end shows them and waits for a choice; the chosen option's procedure sets the next reply
 // and options, until one leaves none. Lines come from the script's dialogue file (text\english\dialog\<script>.msg).
 //
-// The rest of the game is minimal here: the player's SPECIAL and skills answer checks, variables start at 0 and are
-// kept, and other game opcodes are left to their defaults. A chooser picks options (a UI, or a test's fixed choices).
+// The rest of the game is minimal here: the player's SPECIAL and skills answer checks, game variables start from
+// vault13.gam (others at 0) and are kept, and other game opcodes are left to their defaults. A chooser picks options
+// (a UI, or a test's fixed choices).
 #pragma once
 
 #include <functional>
@@ -18,6 +19,9 @@
 #include "stats.h"
 
 namespace canaveral {
+
+// Starting values of game variables, read from a vault13.gam-style file ("NAME :=value;" in order).
+std::vector<std::pair<std::string, int32_t>> parseGameVariables(const std::string& text);
 
 struct DialogueOption {
     std::string text;
@@ -41,6 +45,12 @@ public:
     std::vector<std::string> transcript;
     bool started = false;
 
+    // The game's global variables (quests, reputations, town states) with their starting values, from
+    // data\vault13.gam; kept between conversations so their outcomes stick.
+    bool loadGlobals();
+    std::map<int, int32_t>& globals() { return global_; }
+    const std::vector<std::string>& globalNames() const { return globalNames_; }
+
     bool call(ScriptVm& vm, uint16_t opcode, const std::vector<ScriptValue>& args, ScriptValue* result) override;
     std::string message(int list, int number);
 
@@ -54,6 +64,7 @@ private:
     Skills skills_;
     std::map<int, std::map<int, std::string>> lists_;
     std::map<int, int32_t> local_, map_, global_;
+    std::vector<std::string> globalNames_;
     DialogueTurn turn_;
     std::mt19937 rng_{12345};
     int depth_ = 0;

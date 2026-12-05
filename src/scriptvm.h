@@ -53,6 +53,12 @@ public:
     bool callProcedure(const std::string& name);
     bool callProcedure(int index);
 
+    // A global variable's value (0 when out of range).
+    ScriptValue global(int index) const {
+        const size_t at = base_ + size_t(index);
+        return index >= 0 && at < data_.size() ? data_[at] : ScriptValue::integer(0);
+    }
+
     // Text of a value (static strings looked up in the script's string table).
     std::string text(const ScriptValue& v) const;
     int32_t number(const ScriptValue& v) const;
