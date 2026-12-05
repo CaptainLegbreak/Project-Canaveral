@@ -1,10 +1,12 @@
 // Arrives on maps the way the game does: every scripted object's start and map_enter_p_proc and the map's script run,
 // and this reports what they did (objects hidden or shown, moved, destroyed, created, locked; timers; messages) and
 // any script that stopped. With "all", runs every map in the install.
-// Usage: map_scripts <Fallout folder> [MAP name|all]
+// Usage: map_scripts <Fallout folder> [MAP name|all] [minutes of game time to run after arrival]
 #include "../src/scriptworld.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 using namespace canaveral;
 
@@ -16,8 +18,9 @@ int main(int argc, char** argv) {
     if (!dat) return 1;
     const std::string which = argc > 2 ? argv[2] : "all";
     ProtoKinds kinds(dat.get());
-    int maps = 0, scripts = 0, ran = 0, errors = 0;
+    int maps = 0, scripts = 0, ran = 0, errors = 0, timersFired = 0, procsRun = 0, afterErrors = 0;
     std::map<uint16_t, int> unhandled;
+    std::map<std::string, int> errorKinds;
     std::vector<uint8_t> b;
     for (const std::string& name : dat->names()) {
         if (name.compare(0, 5, "MAPS\\") != 0 || name.size() < 4 || name.compare(name.size() - 4, 4, ".MAP") != 0) continue;
@@ -28,6 +31,19 @@ int main(int argc, char** argv) {
         ++maps;
         ScriptWorld w(*dat, m, c);
         const int ok = w.enterMap();
+        const int minutes = argc > 3 ? std::atoi(argv[3]) : 0;
+        const size_t errorsBefore = w.errors().size();
+        const int procs = minutes > 0 ? w.advance(minutes * 600) : 0;
+        int fired = 0;
+        for (const WorldTimer& tm : w.timers()) fired += tm.fired;
+        timersFired += fired;
+        procsRun += procs;
+        afterErrors += int(w.errors().size() - errorsBefore);
+        for (const std::string& e : w.errors()) {
+            std::string k = e.substr(0, e.find(" (at"));
+            // "SCRIPT proc: what": keep what went wrong, and which script
+            errorKinds[k]++;
+        }
         scripts += w.scriptsLoaded();
         ran += ok;
         errors += int(w.errors().size());
@@ -52,6 +68,13 @@ int main(int argc, char** argv) {
         }
     }
     std::printf("%s: %d maps, %d scripts loaded, %d ran through arrival, %d errors\n", argv[1], maps, scripts, ran, errors);
+    if (argc > 3)
+        std::printf("then %s game minutes: %d procedures ran (heartbeats and timers), %d timers fired, %d errors\n", argv[3],
+                    procsRun, timersFired, afterErrors);
+    std::vector<std::pair<int, std::string>> ek;
+    for (auto& e : errorKinds) ek.push_back({e.second, e.first});
+    std::sort(ek.rbegin(), ek.rend());
+    for (size_t k = 0; k < ek.size() && k < 12; ++k) std::printf("  %5d  %s\n", ek[k].first, ek[k].second.c_str());
     std::printf("game opcodes still left to defaults on arrival: %zu kinds\n", unhandled.size());
     return 0;
 }

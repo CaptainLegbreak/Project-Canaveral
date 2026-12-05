@@ -90,6 +90,7 @@ private:
     std::string error_;
     size_t executed_ = 0;
     std::vector<std::pair<uint16_t, int>> unhandled_;
+    std::map<uint16_t, int> loopOps_;  // game opcodes in the current run, to name a runaway loop's cause
     std::map<std::string, ScriptValue> ownExternals_;
     std::map<std::string, ScriptValue>* externals_ = &ownExternals_;
     std::string identifier(int32_t offset) const;

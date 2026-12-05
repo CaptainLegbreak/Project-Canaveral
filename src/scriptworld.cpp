@@ -8,6 +8,8 @@
 
 namespace canaveral {
 
+constexpr int64_t kMorning = 8 * 60 * 600;  // the first day starts at 8:00 (game ticks)
+
 class WorldHost : public ScriptHost {
 public:
     WorldHost(ScriptWorld& w, int self) : w_(w), self_(self) {}
@@ -77,7 +79,8 @@ ScriptWorld::Running* ScriptWorld::scriptFor(int handle) {
         std::vector<uint8_t> code;
         IntScript s;
         if (!dat_.read("SCRIPTS\\" + name + ".INT", &code) || !parseIntScript(code, &s)) {
-            errors_.push_back(name + ": cannot read");
+            // Once per map: some maps name scripts the game never shipped.
+            if (missing_.insert(name).second) errors_.push_back(name + ": cannot read");
             return nullptr;
         }
         c = cache_.emplace(name, std::make_pair(std::move(s), std::move(code))).first;
@@ -119,6 +122,42 @@ int ScriptWorld::enterMap() {
     for (auto& v : vms_)
         for (auto& u : v.second->vm->unhandled()) unhandled_[u.first] += 0;  // which ones, not how often
     return ran;
+}
+
+int ScriptWorld::advance(int ticks) {
+    int ran = 0;
+    const int64_t end = time_ + std::max(0, ticks);
+    while (time_ < end) {
+        const int64_t step = std::min<int64_t>(10, end - time_);  // a second at a time
+        time_ += step;
+        // Timers due by now, oldest first (a timer's procedure may set new ones).
+        for (size_t k = 0; k < timers_.size(); ++k) {
+            if (timers_[k].fired || timers_[k].due > time_) continue;
+            timers_[k].fired = true;
+            fixedParam_ = timers_[k].param;
+            ran += runProcedure(timers_[k].object, "timed_event_p_proc");
+        }
+        // Heartbeats.
+        for (size_t i = 0; i < objects_.size(); ++i) {
+            const WorldObject& o = objects_[i];
+            if (o.scriptIndex < 0 || o.destroyed || pidType(o.object.pid) != ObjType::Critter) continue;
+            ran += runProcedure(kFirstObject + int(i), "critter_p_proc");
+        }
+    }
+    return ran;
+}
+
+bool ScriptWorld::use(int handle) {
+    WorldObject* o = objectAt(handle);
+    if (!o || o->destroyed) return false;
+    overridden_ = false;
+    const bool scripted = runProcedure(handle, "use_p_proc");
+    if (overridden_) return scripted;
+    if (pidType(o->object.pid) == ObjType::Scenery && !o->locked) {
+        o->open = !o->open;
+        return true;
+    }
+    return scripted;
 }
 
 bool WorldHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue>& a, ScriptValue* r) {
@@ -195,6 +234,13 @@ bool WorldHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue>& 
                                           : 9999);
             return true;
         }
+        case 0x80CE:    // animate_move_obj_to_tile(obj, tile, flags)
+        case 0x8113:    // reg_anim_obj_move_to_tile(obj, tile, delay)
+        case 0x8114:    // reg_anim_obj_run_to_tile(obj, tile, delay)
+            // Walking isn't animated here yet: the critter is simply there, as if the walk had finished.
+            if (WorldObject* o = obj(0); o && HexGrid().validTile(n(1))) o->tile = n(1);
+            return true;
+        case 0x80E7: *r = ScriptValue::integer(0); return true;  // anim_busy: never, walks finish at once
         case 0x80B6:  // move_to(obj, tile, elevation)
             if (WorldObject* o = obj(0)) {
                 o->tile = n(1);
@@ -218,7 +264,29 @@ bool WorldHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue>& 
         case 0x812D: *r = ScriptValue::integer(obj(0) && obj(0)->locked); return true;   // obj_is_locked
         case 0x812E: if (WorldObject* o = obj(0)) o->locked = true; return true;
         case 0x812F: if (WorldObject* o = obj(0)) o->locked = false; return true;
-        case 0x80F0: w_.timers_.push_back({self_, n(1), n(2)}); return true;              // add_timer_event(obj, time, param)
+        case 0x80F0: {  // add_timer_event(obj, delay, param)
+            WorldTimer tm;
+            tm.object = n(0) >= ScriptWorld::kFirstObject ? n(0) : self_;
+            tm.delay = n(1);
+            tm.param = n(2);
+            tm.due = w_.time_ + std::max(0, n(1));
+            w_.timers_.push_back(tm);
+            return true;
+        }
+        case 0x80F1:  // rm_timer_event(obj)
+            for (WorldTimer& tm : w_.timers_)
+                if (tm.object == n(0)) tm.fired = true;
+            return true;
+        case 0x80F7: *r = ScriptValue::integer(w_.fixedParam_); return true;  // fixed_param
+        case 0x80B9: w_.overridden_ = true; return true;                       // script_overrides
+        case 0x80EA: *r = ScriptValue::integer(int32_t(w_.time_ + kMorning)); return true;  // game_time
+        case 0x80EB: *r = ScriptValue::integer(int32_t((w_.time_ + kMorning) / 10)); return true;
+        case 0x80F6: {  // game_time_hour: hours and minutes as HHMM
+            const int64_t minutes = (w_.time_ + kMorning) / 600 % (24 * 60);
+            *r = ScriptValue::integer(int32_t(minutes / 60 * 100 + minutes % 60));
+            return true;
+        }
+        case 0x80F2: *r = ScriptValue::integer(n(0) * 10); return true;  // game_ticks(seconds)
         case 0x80B8: case 0x8154: w_.messages_.push_back(vm.text(a[0])); return true;    // display_msg, debug_msg
         case 0x810A: w_.messages_.push_back(vm.text(a[1])); return true;                 // float_msg(who, text, colour)
         case 0x80B4: {  // random(min, max), from the world's seeded generator so runs repeat

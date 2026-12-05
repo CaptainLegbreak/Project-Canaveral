@@ -1,5 +1,6 @@
 #include "scriptvm.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -111,8 +112,24 @@ bool ScriptVm::callProcedure(int index) {
 }
 
 bool ScriptVm::run() {
+    loopOps_.clear();
+    size_t steps = 0;  // per run: a runaway loop stops, a long-lived script doesn't
     while (!exited_ && !returned_) {
-        if (++executed_ > kStepLimit) return fail("step limit reached");
+        ++executed_;
+        if (++steps > kStepLimit) {
+            // Name the game opcodes the loop keeps calling: usually one the host doesn't answer yet.
+            std::vector<std::pair<int, uint16_t>> top;
+            for (auto& g : loopOps_) top.push_back({g.second, g.first});
+            std::sort(top.rbegin(), top.rend());
+            std::string why = "step limit reached; looping on";
+            char b[32];
+            for (size_t k = 0; k < top.size() && k < 3; ++k) {
+                std::snprintf(b, sizeof b, " %04X", top[k].second);
+                why += b;
+            }
+            loopOps_.clear();
+            return fail(why);
+        }
         if (!step()) return false;
         if (!error_.empty()) return false;
     }
@@ -120,6 +137,7 @@ bool ScriptVm::run() {
 }
 
 bool ScriptVm::gameOpcode(uint16_t op) {
+    ++loopOps_[op];
     const GameOpcodeInfo* info = gameInfo(op);
     if (!info) return fail("unknown opcode " + std::to_string(op));
     std::vector<ScriptValue> args(info->arguments);
