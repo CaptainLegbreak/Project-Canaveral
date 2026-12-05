@@ -26,7 +26,8 @@ std::vector<int> hexLine(int fromTile, int toTile) {
         const double eq = std::fabs(rq - q), er = std::fabs(rr - r), es = std::fabs(rs - s);
         if (eq > er && eq > es) rq = -rr - rs;
         else if (er > es) rr = -rq - rs;
-        out.push_back(grid.tileOf(fromAxial({int(rq), int(rr)})));
+        const HexPos p = fromAxial({int(rq), int(rr)});
+        out.push_back(grid.contains(p) ? grid.tileOf(p) : -1);  // -1: the line runs off the grid here
     }
     return out;
 }
@@ -53,7 +54,7 @@ LightMap computeLights(const MapContents& contents, int elevation, const LevelEl
                     const std::vector<int> line = hexLine(o.tile, tile);
                     bool blocked = false;
                     for (size_t i = 1; i + 1 < line.size() && !blocked; ++i)
-                        blocked = (level->block[line[i]] & kBlockSight) != 0;
+                        blocked = line[i] < 0 || (level->block[size_t(line[i])] & kBlockSight) != 0;
                     if (blocked) continue;
                 }
                 lm.added[tile] += intensity - d * step;

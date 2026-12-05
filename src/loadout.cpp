@@ -1,5 +1,7 @@
 #include "loadout.h"
 
+#include "balance.h"
+
 #include <algorithm>
 
 namespace canaveral {
@@ -95,11 +97,13 @@ Critter critterFrom(const CritterProto& p, const CombatTuning& tuning) {
     Critter c;
     c.name = p.name;
     for (int i = 0; i < kStatCount; ++i) c.special.values[i] = std::clamp(p.special[i], kStatMin, kStatMax);
-    c.maxHitPoints = c.hitPoints = std::max(1, int(p.maxHitPoints * tuning.enemyHitPoints + 0.5f));
+    const float life = balance().rules == Rules::Diablo2 ? balance().monsterLifePercent / 100.0f : tuning.enemyHitPoints;
+    c.maxHitPoints = c.hitPoints = std::max(1, int(p.maxHitPoints * life + 0.5f));
     c.armorClass = p.armorClass;
     c.threshold = p.threshold;
     c.resistance = p.resistance;
     c.experience = p.experience;
+    c.level = monsterLevel(p.experience);
     c.fid = p.fid;
     // Its unarmed attack, with the prototype's melee damage and its unarmed skill on top of SPECIAL's.
     c.weapon = Weapon{};

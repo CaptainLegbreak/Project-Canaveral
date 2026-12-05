@@ -33,6 +33,7 @@ add_library(canaveral_core STATIC
     src/encounters.cpp
     src/worldmap.cpp
     src/character.cpp
+    src/balance.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp

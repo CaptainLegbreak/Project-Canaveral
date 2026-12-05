@@ -114,6 +114,15 @@ int main() {
     // Same seed, same fight.
     Skirmish a = fight(le, 7), b = fight(le, 7);
     CHECK(a.log().size() == b.log().size() && a.time() == b.time());
+    if (a.log().size() != b.log().size() || a.time() != b.time()) {
+        std::printf("seed 7: %zu lines %.2f s vs %zu lines %.2f s\n", a.log().size(), a.time(), b.log().size(), b.time());
+        for (size_t k = 0; k < std::min(a.log().size(), b.log().size()); ++k)
+            if (a.log()[k].text != b.log()[k].text || a.log()[k].time != b.log()[k].time) {
+                std::printf("  first difference at %zu: %.2f %s | %.2f %s\n", k, a.log()[k].time, a.log()[k].text.c_str(),
+                            b.log()[k].time, b.log()[k].text.c_str());
+                break;
+            }
+    }
 
     // Bonus Rate of Fire: more shots in the same time at a target that can't die or fight back.
     auto shots = [&](bool perk) {

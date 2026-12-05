@@ -44,6 +44,8 @@ struct Critter {
     HexDir facing = HexDir::E;
     Special special;
     int maxHitPoints = 20, hitPoints = 20;
+    int level = 1;       // character level, or monster level (balance.h)
+    bool character = false;  // the player or a companion (character.h); everyone else is a monster to balance.h
     int armorClass = 5;  // Agility plus armour
     std::array<int, kDamageTypes> threshold{}, resistance{};
     Weapon weapon;

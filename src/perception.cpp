@@ -42,8 +42,11 @@ float visibility(const Watcher& w, const Target& t, const LevelElevation* level,
     if (d > range) return 0.0f;
     if (level && d > 1) {
         const std::vector<int> line = hexLine(w.tile, t.tile);
-        for (size_t i = 1; i + 1 < line.size(); ++i)
-            if (level->block[line[i]] & kBlockSight) return 0.0f;
+        for (size_t i = 1; i + 1 < line.size(); ++i) {
+            // A line can graze the edge of the grid: off the map nothing is seen through.
+            if (!g.validTile(line[i]) || size_t(line[i]) >= level->block.size()) return 0.0f;
+            if (level->block[size_t(line[i])] & kBlockSight) return 0.0f;
+        }
     }
     // Clear up close, fading toward the edge of the range (never below a glimpse while inside it).
     return std::clamp(1.0f - float(d) / (range + 1.0f), 0.05f, 1.0f);

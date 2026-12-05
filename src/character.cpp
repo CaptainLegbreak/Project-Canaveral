@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "balance.h"
 #include "loadout.h"
 
 namespace canaveral {
@@ -42,7 +43,12 @@ Special Character::special() const {
 
 int Character::skill(Skill s) const { return skills_.value(s) + modifiers().allSkills; }
 
-int Character::maxHitPoints() const { return derive(special()).hitPoints + progress_.hitPointsGained; }
+int Character::maxHitPoints() const {
+    // Diablo II's life (balance.h) with what perks and traits add per level, or Fallout 2's hit points.
+    if (balance().rules == Rules::Diablo2)
+        return characterLife(special(), progress_.level) + (progress_.level - 1) * modifiers().hitPointsPerLevel;
+    return derive(special()).hitPoints + progress_.hitPointsGained;
+}
 
 int Character::addExperience(int xp) {
     const Modifiers m = modifiers();
@@ -100,6 +106,8 @@ Critter Character::fighting(const ItemLibrary& items) const {
     c.mods = modifiers();
     const Derived d = derive(c.special);
     c.maxHitPoints = maxHitPoints();
+    c.level = progress_.level;
+    c.character = true;
     c.hitPoints = hitPoints_;
     c.armorClass = d.armorClass;
     for (int k = 0; k < kSkillCount; ++k)

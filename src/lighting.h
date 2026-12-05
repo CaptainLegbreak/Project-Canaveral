@@ -31,7 +31,7 @@ struct LightMap {
 // Lights one elevation. `level` gives which hexes stop light (null: nothing does).
 LightMap computeLights(const MapContents& contents, int elevation, const LevelElevation* level, int ambient);
 
-// The hexes on the line from a to b, both included, by Fallout's tile numbers.
+// The hexes on the line from a to b, both included, by Fallout's tile numbers; -1 where the line runs off the grid.
 std::vector<int> hexLine(int fromTile, int toTile);
 
 }  // namespace canaveral

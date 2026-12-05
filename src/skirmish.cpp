@@ -1,5 +1,7 @@
 #include "skirmish.h"
 
+#include "balance.h"
+
 #include <algorithm>
 #include <cstdio>
 
@@ -201,7 +203,14 @@ void Skirmish::attack(int i, int t) {
     animate(me, me.weapon.ranged && me.weapon.animationCode ? 45 : 16);  // fire, or punch and bite
     me.cooldown = std::max(0.25f, me.weapon.secondsPerAttack +
                                       (me.weapon.ranged ? me.mods.rangedAttackSeconds : me.mods.meleeAttackSeconds));
-    const int chance = chanceToHit(a);
+    const bool monster = balance().rules == Rules::Diablo2 && !me.character;
+    if (monster) me.cooldown *= balance().monsterAttackPercent / 100.0f;
+    // Diablo II's to-hit (balance.h), or Fallout 2's.
+    const int chance =
+        balance().rules == Rules::Diablo2
+            ? diabloHitChance(attackRating(a.skill - 20 * std::max(0, a.strengthShortfall), me.level),
+                              defenseRating(a.targetArmorClass, o.level), me.level, o.level)
+            : chanceToHit(a);
     noise(me.tile, me.weapon.ranged ? NoiseKind::Gunshot : NoiseKind::Melee);
     bark(me, &FalloutAiPacket::attack);
     if (!rollPercent(chance, rng_)) {
@@ -220,9 +229,11 @@ void Skirmish::attack(int i, int t) {
     d.ammoDivisor = me.weapon.ammoDivisor;
     d.ammoResistanceModifier = me.weapon.ammoResistance;
     const bool crit =
+        (!monster || balance().monsterCriticals) &&
         rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance, BodyPart::Uncalled), rng_);
     if (crit) d.criticalMultiplier = std::max(2, 4 + me.mods.criticalMultiplierHalves);
-    const int dmg = rollDamage(d, rng_) * me.mods.damagePercent / 100;
+    int dmg = rollDamage(d, rng_) * me.mods.damagePercent / 100;
+    if (monster) dmg = std::max(dmg > 0 ? 1 : 0, dmg * balance().monsterDamagePercent / 100);
     say(me.name + (crit ? " critically hits " : " hits ") + o.name + " for " + std::to_string(dmg));
     hurt(t, i, dmg);
 }
@@ -273,9 +284,9 @@ void Skirmish::execute(int i, const AiDecision& d) {
             for (size_t j = 0; j < critters_.size(); ++j) {
                 Critter& o = critters_[j];
                 if (!o.alive() || g.distance(g.posOf(o.tile), g.posOf(d.tile)) > 2) continue;
-                const int hit =
-                    std::max(0, dmg(rng_) - o.threshold[type]) *
-                    (100 - std::clamp(o.resistance[type] + o.mods.resistance[type], 0, 90)) / 100;
+                int hit = std::max(0, dmg(rng_) - o.threshold[type]) *
+                          (100 - std::clamp(o.resistance[type] + o.mods.resistance[type], 0, 90)) / 100;
+                if (balance().rules == Rules::Diablo2 && !me.character) hit = hit * balance().monsterDamagePercent / 100;
                 say("  the blast hits " + o.name + " for " + std::to_string(hit));
                 hurt(int(j), i, hit);
             }
@@ -397,8 +408,8 @@ void Skirmish::act(int i) {
             if (me.wanderRadius > 0 && chance(rng_) < kTick / 3.0f) {
                 std::uniform_int_distribution<int> dir(0, kHexDirCount - 1), dist(1, me.wanderRadius);
                 const HexPos p = g.step(g.posOf(me.home), static_cast<HexDir>(dir(rng_)), dist(rng_));
-                const int t = g.tileOf(p);
-                if (!(level_.block[t] & kBlockMove) && !occupied(t, i)) me.wanderGoal = t;
+                const int t = g.contains(p) ? g.tileOf(p) : -1;
+                if (t >= 0 && !(level_.block[size_t(t)] & kBlockMove) && !occupied(t, i)) me.wanderGoal = t;
             }
         }
         if (me.wanderGoal >= 0 && moveTimer_[i] <= 0) {

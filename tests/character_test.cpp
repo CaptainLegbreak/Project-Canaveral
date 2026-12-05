@@ -1,4 +1,5 @@
 // The player character: creation rules, levelling, skills, perks, and the character in a fight.
+#include "../src/balance.h"
 #include "../src/character.h"
 #include "../src/loadout.h"
 
@@ -16,6 +17,18 @@ static int failures = 0;
     } while (0)
 
 int main() {
+    // Diablo II's balance (balance.h): the to-hit formula, monster levels and the player's life.
+    CHECK(diabloHitChance(400, 100, 5, 5) == 80);
+    CHECK(diabloHitChance(400, 100, 5, 15) == 40);   // out-levelled
+    CHECK(diabloHitChance(10, 1000, 1, 30) == 5 && diabloHitChance(5000, 0, 30, 1) == 95);
+    CHECK(monsterLevel(25) == 2 && monsterLevel(80) == 4 && monsterLevel(800) == 13 && monsterLevel(0) == 1);
+    {
+        Special s;
+        s[Stat::Endurance] = 6;
+        CHECK(characterLife(s, 1) == 100 && characterLife(s, 4) == 127);
+    }
+    // The rest of this test checks Fallout 2's own rules, which stay an option.
+    balance().rules = Rules::Fallout2;
     Special sp;  // all fives: 35
     sp[Stat::Strength] = 7;
     sp[Stat::Agility] = 8;  // 40
@@ -77,6 +90,10 @@ int main() {
     c.afterFight(f);
     CHECK(c.level() == 4 && c.inventory().at(5) == 1 && c.wielded() == 1);
     CHECK(c.hitPoints() == 7 + hitPointsPerLevel(c.special()) + 0);
+    // Under Diablo II's balance the same character's life follows its level and Endurance, and it fights at its level.
+    balance().rules = Rules::Diablo2;
+    CHECK(c.maxHitPoints() == characterLife(c.special(), c.level()));
+    CHECK(c.fighting(items).level == c.level() && c.fighting(items).maxHitPoints == c.maxHitPoints());
     if (failures) return 1;
     std::printf("character: ok\n");
     return 0;

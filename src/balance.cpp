@@ -1,0 +1,40 @@
+#include "balance.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace canaveral {
+
+Balance& balance() {
+    static Balance b;
+    return b;
+}
+
+int attackRating(int skillPercent, int level) {
+    const Balance& b = balance();
+    return std::max(1, b.arPerSkillPoint * std::max(0, skillPercent) + b.arPerLevel * std::max(1, level));
+}
+
+int defenseRating(int armorClass, int level) {
+    const Balance& b = balance();
+    return std::max(0, b.defensePerAc * std::max(0, armorClass) + b.defensePerLevel * std::max(1, level));
+}
+
+int diabloHitChance(int ar, int def, int alvl, int dlvl) {
+    alvl = std::max(1, alvl);
+    dlvl = std::max(1, dlvl);
+    const double chance = 200.0 * ar / double(std::max(1, ar + def)) * alvl / double(alvl + dlvl);
+    return std::clamp(int(std::lround(chance)), 5, 95);
+}
+
+int monsterLevel(int experience) {
+    return std::clamp(int(std::lround(std::sqrt(std::max(0, experience) / 5.0))), 1, 99);
+}
+
+int characterLife(const Special& s, int level) {
+    const Balance& b = balance();
+    const int end = s[Stat::Endurance];
+    return b.lifeBase + b.lifePerEndurance * end + std::max(0, level - 1) * (b.lifePerLevel + end);
+}
+
+}  // namespace canaveral
