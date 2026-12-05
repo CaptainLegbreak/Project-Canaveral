@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "dialogue.h"
+#include "pathing.h"
 #include "protos.h"
 
 namespace canaveral {
@@ -30,7 +31,8 @@ struct ScriptWorld::Running {
     std::string name;
 };
 
-ScriptWorld::ScriptWorld(DatArchive& dat, const FalloutMap& map, const MapContents& contents) : dat_(dat), map_(map) {
+ScriptWorld::ScriptWorld(DatArchive& dat, const FalloutMap& map, const MapContents& contents)
+    : dat_(dat), map_(map), level_(buildLevel(map, contents)) {
     std::vector<uint8_t> b;
     if (dat.read("SCRIPTS\\SCRIPTS.LST", &b)) scriptNames_ = parseList(b);
     if (dat.read("DATA\\VAULT13.GAM", &b)) {
@@ -149,12 +151,22 @@ int ScriptWorld::advance(int ticks) {
                     o.walkTo = -1;
                     break;
                 }
-                const HexPos next = g.neighbor(g.posOf(o.tile), g.direction(g.posOf(o.tile), g.posOf(o.walkTo)));
-                if (!g.contains(next)) {
-                    o.walkTo = -1;
-                    break;
+                // The way around walls, found when the walk starts or its target changes.
+                if (o.pathAt >= o.path.size() || o.path.back() != o.walkTo) {
+                    const LevelElevation& le = level_.elevations[std::clamp(o.elevation, 0, FalloutMap::kElevations - 1)];
+                    o.path = le.present ? findPath(le, o.tile, o.walkTo, 200) : std::vector<int>{};
+                    o.pathAt = 0;
+                    if (o.path.empty()) {
+                        // No way around (or the target itself is blocked): head straight for it, as before.
+                        const HexPos next = g.neighbor(g.posOf(o.tile), g.direction(g.posOf(o.tile), g.posOf(o.walkTo)));
+                        if (!g.contains(next)) {
+                            o.walkTo = -1;
+                            break;
+                        }
+                        o.path = {g.tileOf(next)};
+                    }
                 }
-                o.tile = g.tileOf(next);
+                o.tile = o.path[o.pathAt++];
                 o.stepTicks += o.stepSize;
                 if (o.tile == o.walkTo) o.walkTo = -1;
             }

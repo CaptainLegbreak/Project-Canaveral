@@ -123,3 +123,6 @@ target_link_libraries(dialogue_play canaveral_core)
 # Runs every map's scripts on arrival and reports what they do: map_scripts <Fallout folder> [MAP|all]
 add_executable(map_scripts tests/map_scripts.cpp)
 target_link_libraries(map_scripts canaveral_core)
+# A map living on its own, drawn frame by frame: town_preview <Fallout folder> <MAP> <out dir> [seconds] [WxH]
+add_executable(town_preview tests/town_preview.cpp)
+target_link_libraries(town_preview canaveral_core)

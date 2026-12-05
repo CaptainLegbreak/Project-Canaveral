@@ -18,6 +18,7 @@
 
 #include "dat.h"
 #include "falloutmap.h"
+#include "level.h"
 #include "mapobjects.h"
 #include "scriptvm.h"
 
@@ -29,6 +30,8 @@ struct WorldObject {
     bool visible = true, open = false, locked = false, destroyed = false, created = false;
     int scriptIndex = -1;   // line in scripts.lst, or -1
     int walkTo = -1;        // where a scripted walk is taking it (-1: standing)
+    std::vector<int> path;  // the way there, around walls, and how far along it
+    size_t pathAt = 0;
     int stepTicks = 0;      // game ticks until its next step
     int stepSize = 4;       // game ticks a step takes (walking or running)
     std::vector<int32_t> localVars;
@@ -92,6 +95,7 @@ private:
     std::map<uint16_t, int> unhandled_;
     std::map<std::string, std::pair<IntScript, std::vector<uint8_t>>> cache_;
     std::mt19937 rng_{2241};
+    Level level_;
     std::set<std::string> missing_;
     int64_t time_ = 0;       // game ticks since arrival, from the morning of the first day
     int fixedParam_ = 0;     // the parameter of the timer being run
