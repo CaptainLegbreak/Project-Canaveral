@@ -69,6 +69,10 @@ struct ItemProto {
     ItemKind kind = ItemKind::Misc;
     int fid = -1, inventoryFid = -1;
     int weight = 0, cost = 0, size = 0;
+    uint32_t flags = 0, extendedFlags = 0;
+    // Fallout's hidden items (extended flag 0x08000000): a robot's or turret's built-in gun, a creature's natural
+    // attack. They are used but never shown in an inventory, so they can't be looted.
+    bool hidden() const { return (extendedFlags & 0x08000000u) != 0; }
     WeaponProto weapon;
     AmmoProto ammo;
     ArmorProto armor;

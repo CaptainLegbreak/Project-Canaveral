@@ -44,8 +44,8 @@ bool parseItemProto(const std::vector<uint8_t>& data, ItemProto* out) {
     it.fid = r.i32();
     r.i32();  // light radius
     r.i32();  // light intensity
-    r.i32();  // flags
-    r.i32();  // extended flags
+    it.flags = uint32_t(r.i32());
+    it.extendedFlags = uint32_t(r.i32());
     r.i32();  // script
     it.kind = static_cast<ItemKind>(r.i32());
     r.i32();  // material

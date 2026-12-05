@@ -123,7 +123,8 @@ std::vector<std::string> equipFromInventory(Critter& c, const MapObject& placed,
     for (const MapObject::Held& h : placed.inventory)
         if (const ItemProto* p = items.byPid(h.object.pid)) {
             carried.push_back({p, std::max(1, h.quantity)});
-            c.inventory[p->pid] += std::max(1, h.quantity);  // all of it goes in the pack, used or not
+            // All of it goes in the pack, used or not, except built-in weapons, which die with their owner.
+            if (!p->hidden()) c.inventory[p->pid] += std::max(1, h.quantity);
         }
     for (auto& [p, n] : carried) {
         switch (p->kind) {

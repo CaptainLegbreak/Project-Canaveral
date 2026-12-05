@@ -3,7 +3,7 @@
 // themselves unless a fight finds them. The player carries a weapon from the install and fights with the same rules.
 // Drawn five times a second around the player with the critters' own animations; frames checked for missing art.
 // Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak|walk] [ambient light]
-//        [hostile: the map's people are raiders too]
+//        [hostile: the map's people are raiders too] [radius: only the critters within this many hexes of the player]
 // "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
 #include "../src/font.h"
@@ -34,6 +34,7 @@ int main(int argc, char** argv) {
     const bool sneak = argc > 6 && std::string(argv[6]) == "sneak";
     const int ambient = argc > 7 ? std::atoi(argv[7]) : kLightMax;
     const bool peopleHostile = argc > 8 && std::string(argv[8]) == "hostile";
+    const int radius = argc > 9 ? std::atoi(argv[9]) : 0;
     std::vector<uint8_t> b;
     FalloutMap map;
     MapContents contents;
@@ -145,6 +146,7 @@ int main(int argc, char** argv) {
         if (it == byPid.end()) continue;
         // Critters this copy of the game has no art for (the international releases cut Fallout's children) are left
         // out, as the game leaves them: nothing that can't be seen takes part.
+        if (radius > 0 && g.distance(g.posOf(o.tile), g.posOf(hero.tile)) > radius) continue;
         Critter c = critterFrom(*it->second, CombatTuning{});
         if (!r.objectArt(c.fid)) {
             ++artless;

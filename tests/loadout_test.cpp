@@ -100,6 +100,24 @@ int main() {
         CHECK(r.weapon.name == "10mm Pistol (10mm JHP)" && r.weapon.ammoMultiplier == 2);
         CHECK(r.stimpaks == 2 && r.grenades == 1 && r.armorClass == r.special[Stat::Agility] + 15);
         CHECK(took.size() == 4);
+        CHECK(r.inventory[2] == 1);  // what it carries can be looted
+    }
+    // A turret's built-in gun (a hidden item) is used, but it is never in the pack, so it can't be looted.
+    {
+        ItemProto gun = minigun;
+        gun.pid = 7;
+        gun.extendedFlags = 0x08000000u;
+        const ItemLibrary lib = ItemLibrary::fromList({gun});
+        MapObject turret;
+        MapObject::Held h;
+        h.quantity = 1;
+        h.object.pid = 7;
+        turret.inventory.push_back(h);
+        Critter t;
+        t.special[Stat::Strength] = 10;
+        equipFromInventory(t, turret, lib);
+        CHECK(t.weapon.name.compare(0, 7, "Minigun") == 0);
+        CHECK(t.inventory.count(7) == 0);
     }
 
     if (failures) return 1;
