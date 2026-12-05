@@ -151,6 +151,9 @@ int main(int argc, char** argv) {
     s.setBarks(&packets);
     // Treasure: a monster the player's side kills may drop a weapon of its level with Diablo II style quality and
     // affixes (loot.h); the hero's Luck is magic find.
+    Font font;
+    std::vector<uint8_t> fontBytes;
+    const bool haveFont = master->read("FONT1.FON", &fontBytes) && parseFon(fontBytes, &font);
     LootTable lootTable;
     lootTable.load(items);
     std::vector<LootItem> drops;
@@ -538,6 +541,16 @@ int main(int argc, char** argv) {
         opt.light = &light;
         Image img = r.render(map, scene, e, opt);
         missing = std::max(missing, r.missingArt());
+        // Dropped weapons and armour show their names in their quality's colour, as Diablo II's do on the ground.
+        if (haveFont)
+            for (const GroundItem& gi : s.ground()) {
+                if (gi.loot < 0) continue;
+                const LootItem& it = drops[size_t(gi.loot)];
+                static const Rgb kColour[] = {{210, 210, 210}, {110, 110, 255}, {255, 255, 100}, {255, 160, 40}, {200, 180, 120}};
+                const ScreenPos c = g.centerOnScreen(g.posOf(gi.tile));
+                const int x = c.x - img.origin.x - font.textWidth(it.name) / 2, y = c.y - img.origin.y - 24;
+                if (x >= 0 && y >= 0 && x < img.width && y < img.height) font.draw(img, x, y, it.name, kColour[int(it.quality)]);
+            }
         char name[512];
         std::snprintf(name, sizeof name, "%s/w%04d.ppm", argv[3], frames++);
         writePpm(img, name);
