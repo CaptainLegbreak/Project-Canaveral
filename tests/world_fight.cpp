@@ -84,8 +84,12 @@ int main(int argc, char** argv) {
     hero.packet.fleesWhenOutmatched = false;
     hero.packet.callsForHelp = false;
     hero.packet.preferredRange = hero.weapon.range;
-    hero.stimpaks = 2;
-    if (const ItemProto* st = items.byName("Healing Powder")) hero.stimpak = st->drug;
+    hero.stimpaks = 3;
+    if (const ItemProto* st = items.byName("Stimpak")) hero.stimpak = st->drug;
+    else if (const ItemProto* hp = items.byName("Healing Powder")) hero.stimpak = hp->drug;
+    // Dressed for a fight when the map's people are hostile.
+    if (peopleHostile)
+        if (const ItemProto* a = items.byName("Metal Armor")) wearArmor(hero, *a);
     hero.packet.stimpakAtHealthPercent = 40;
     int goal = -1;
     if (sneak) {
