@@ -32,6 +32,7 @@ add_library(canaveral_core STATIC
     src/aipackets.cpp
     src/encounters.cpp
     src/worldmap.cpp
+    src/character.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp
@@ -109,6 +110,10 @@ add_test(NAME encounters COMMAND encounters_test)
 add_executable(worldmap_test tests/worldmap_test.cpp)
 target_link_libraries(worldmap_test canaveral_core)
 add_test(NAME worldmap COMMAND worldmap_test)
+
+add_executable(character_test tests/character_test.cpp)
+target_link_libraries(character_test canaveral_core)
+add_test(NAME character COMMAND character_test)
 add_executable(scriptvm_test tests/scriptvm_test.cpp)
 target_link_libraries(scriptvm_test canaveral_core)
 add_test(NAME scriptvm COMMAND scriptvm_test)

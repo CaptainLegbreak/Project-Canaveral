@@ -1,0 +1,83 @@
+// The player character: creation rules, levelling, skills, perks, and the character in a fight.
+#include "../src/character.h"
+#include "../src/loadout.h"
+
+#include <cstdio>
+
+using namespace canaveral;
+
+static int failures = 0;
+#define CHECK(x)                                                              \
+    do {                                                                      \
+        if (!(x)) {                                                           \
+            std::printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #x); \
+            ++failures;                                                       \
+        }                                                                     \
+    } while (0)
+
+int main() {
+    Special sp;  // all fives: 35
+    sp[Stat::Strength] = 7;
+    sp[Stat::Agility] = 8;  // 40
+    std::string why;
+    Character c;
+    // The rules: 40 points, two traits at most, three tags.
+    {
+        Special few;
+        Character x;
+        CHECK(!Character::create("x", few, {}, {Skill::SmallGuns, Skill::Sneak, Skill::Speech}, &x, &why));
+        CHECK(!Character::create("x", sp, {Trait::Gifted, Trait::Skilled, Trait::Finesse},
+                                 {Skill::SmallGuns, Skill::Sneak, Skill::Speech}, &x, &why));
+        CHECK(!Character::create("x", sp, {}, {Skill::SmallGuns, Skill::Sneak}, &x, &why));
+        CHECK(!Character::create("x", sp, {}, {Skill::SmallGuns, Skill::Sneak, Skill::Sneak}, &x, &why));
+    }
+    CHECK(Character::create("Chosen One", sp, {Trait::Gifted}, {Skill::SmallGuns, Skill::Sneak, Skill::Speech}, &c, &why));
+    // Gifted: every stat one higher, every skill ten lower.
+    CHECK(c.special()[Stat::Strength] == 8 && c.special()[Stat::Luck] == 6 && c.baseSpecial()[Stat::Strength] == 7);
+    const int smallGuns = c.skill(Skill::SmallGuns);
+    CHECK(smallGuns == baseSkill(Skill::SmallGuns, c.special()) + kTagBonus - 10);
+    CHECK(c.maxHitPoints() == derive(c.special()).hitPoints && c.hitPoints() == c.maxHitPoints());
+    // Levels: hit points (healed by what they add), skill points, a perk at level 3.
+    c.setHitPoints(10);
+    const int max1 = c.maxHitPoints();
+    CHECK(c.addExperience(experienceForLevel(3)) == 2 && c.level() == 3);
+    CHECK(c.maxHitPoints() == max1 + 2 * hitPointsPerLevel(c.special()));
+    CHECK(c.hitPoints() == 10 + 2 * hitPointsPerLevel(c.special()));
+    CHECK(c.skillPoints() == 2 * (skillPointsPerLevel(c.special()) + c.modifiers().skillPointsPerLevel));  // Gifted: fewer
+    CHECK(c.progress().perksAvailable == 1);
+    // A tagged skill rises two points a step.
+    const int pts = c.skillPoints();
+    CHECK(c.raiseSkill(Skill::SmallGuns, 3) == 3 && c.skill(Skill::SmallGuns) == smallGuns + 6 && c.skillPoints() == pts - 3);
+    CHECK(c.takePerk(Perk::Toughness, &why) && !c.takePerk(Perk::Toughness, &why));
+    // In a fight: carried pistol and ammunition, worn leather, stimpaks; the rifle left in the pack isn't in hand.
+    ItemProto pistol, rifle, ammo, leather, stim;
+    pistol.pid = 1; pistol.name = "10mm Pistol"; pistol.kind = ItemKind::Weapon;
+    pistol.weapon.animation = 5; pistol.weapon.minDamage = 5; pistol.weapon.maxDamage = 12; pistol.weapon.range1 = 25;
+    pistol.weapon.apCost1 = 5; pistol.weapon.minStrength = 3; pistol.weapon.ammoCapacity = 12; pistol.weapon.caliber = 9;
+    rifle = pistol; rifle.pid = 2; rifle.name = "Hunting Rifle"; rifle.weapon.animation = 7; rifle.weapon.maxDamage = 20;
+    rifle.weapon.caliber = 1;
+    ammo.pid = 3; ammo.name = "10mm JHP"; ammo.kind = ItemKind::Ammo; ammo.ammo.caliber = 9; ammo.ammo.damageMultiplier = 2;
+    ammo.ammo.damageDivisor = 1;
+    leather.pid = 4; leather.name = "Leather Armor"; leather.kind = ItemKind::Armor; leather.armor.armorClass = 15;
+    stim.pid = 5; stim.name = "Stimpak"; stim.kind = ItemKind::Drug; stim.drug.stats = {-2, 35, -1};
+    stim.drug.immediate = {10, 20, 0};
+    const ItemLibrary items = ItemLibrary::fromList({pistol, rifle, ammo, leather, stim});
+    c.give(1); c.give(2); c.give(3, 24); c.give(4); c.give(5, 3);
+    CHECK(!c.wield(9) && c.wield(1) && c.wear(4));
+    Critter f = c.fighting(items);
+    CHECK(f.weapon.name.compare(0, 11, "10mm Pistol") == 0 && f.weaponArt == 5);
+    CHECK(f.armorClass == derive(c.special()).armorClass + 15);
+    CHECK(f.stimpaks == 3 && f.inventory[2] == 1 && f.inventory[3] == 24);
+    CHECK(f.training[size_t(Skill::SmallGuns)] == c.skill(Skill::SmallGuns) + 10 - baseSkill(Skill::SmallGuns, c.special()));
+    CHECK(f.maxHitPoints == c.maxHitPoints() && f.mods.allSkills == -10);
+    // Back from the fight: hurt, two stimpaks used, experience from the kills.
+    f.hitPoints = 7;
+    f.inventory[5] = 1;
+    f.experienceEarned = experienceForLevel(4) - c.progress().experience;
+    c.afterFight(f);
+    CHECK(c.level() == 4 && c.inventory().at(5) == 1 && c.wielded() == 1);
+    CHECK(c.hitPoints() == 7 + hitPointsPerLevel(c.special()) + 0);
+    if (failures) return 1;
+    std::printf("character: ok\n");
+    return 0;
+}

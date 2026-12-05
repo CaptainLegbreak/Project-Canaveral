@@ -10,6 +10,7 @@
 // the way is fought, at the hour it happens (by night the map is dark).
 // "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
+#include "../src/character.h"
 #include "../src/dialogue.h"
 #include "../src/encounters.h"
 #include "../src/worldmap.h"
@@ -169,28 +170,49 @@ int main(int argc, char** argv) {
             }
         }
     }
-    hero.special[Stat::Strength] = 7;
-    hero.special[Stat::Agility] = 7;
-    hero.special[Stat::Endurance] = 6;
-    hero.maxHitPoints = hero.hitPoints = derive(hero.special).hitPoints + 3 * hitPointsPerLevel(hero.special);  // level 4
-    hero.armorClass = hero.special[Stat::Agility];
-    if (const ItemProto* w = items.byName(weaponName)) {
-        hero.weapon = weaponFrom(*w);
-        hero.weaponArt = w->weapon.animation;
+    // The hero: a level-4 character made by Fallout 2's rules (40 SPECIAL points, three tags, his skill points in
+    // the weapon he carries), with three stimpaks, and metal armour when the people here are hostile.
+    {
+        Special sp;
+        sp[Stat::Strength] = 7;
+        sp[Stat::Agility] = 7;
+        sp[Stat::Endurance] = 6;
+        sp[Stat::Charisma] = 4;
+        sp[Stat::Intelligence] = 6;  // 40
+        Character pc;
+        std::string why;
+        const ItemProto* w = items.byName(weaponName);
+        const Skill weaponSkill = w ? weaponFrom(*w).skill : Skill::Unarmed;
+        std::vector<Skill> tags{weaponSkill, Skill::Sneak, Skill::Speech};
+        if (weaponSkill == Skill::Sneak || weaponSkill == Skill::Speech) tags[0] = Skill::SmallGuns;
+        if (!Character::create("Chosen One", sp, {}, tags, &pc, &why)) {
+            std::printf("hero: %s\n", why.c_str());
+            return 1;
+        }
+        pc.addExperience(experienceForLevel(4));
+        pc.raiseSkill(weaponSkill, 1000);
+        if (w) {
+            pc.give(w->pid);
+            pc.wield(w->pid);
+            if (w->weapon.ammoPid >= 0) pc.give(w->weapon.ammoPid, 60);
+        }
+        const ItemProto* st = items.byName("Stimpak");
+        if (!st) st = items.byName("Healing Powder");
+        if (st) pc.give(st->pid, 3);
+        if (peopleHostile)
+            if (const ItemProto* a = items.byName("Metal Armor")) {
+                pc.give(a->pid);
+                pc.wear(a->pid);
+            }
+        const int tile = hero.tile, faction = hero.faction;
+        hero = pc.fighting(items);
+        hero.tile = tile;
+        hero.faction = faction;
+        hero.name = "Chosen One";
+        hero.fid = heroFid & 0xFFF;
+        std::printf("the Chosen One: level %d, %d hit points, %s %d%%, %s\n", pc.level(), pc.maxHitPoints(),
+                    skillName(weaponSkill), pc.skill(weaponSkill), hero.weapon.name.c_str());
     }
-    hero.skillBonus = 40;
-    hero.fid = heroFid & 0xFFF;
-    hero.packet.fleeAtHealthPercent = 0;
-    hero.packet.fleesWhenOutmatched = false;
-    hero.packet.callsForHelp = false;
-    hero.packet.preferredRange = hero.weapon.range;
-    hero.stimpaks = 3;
-    if (const ItemProto* st = items.byName("Stimpak")) hero.stimpak = st->drug;
-    else if (const ItemProto* hp = items.byName("Healing Powder")) hero.stimpak = hp->drug;
-    // Dressed for a fight when the map's people are hostile.
-    if (peopleHostile)
-        if (const ItemProto* a = items.byName("Metal Armor")) wearArmor(hero, *a);
-    hero.packet.stimpakAtHealthPercent = 40;
     int goal = -1;
     if (sneak) {
         hero.sneaking = true;
