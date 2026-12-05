@@ -391,6 +391,13 @@ int main() {
         for (int i = 0; i < 256; ++i) CHECK(none[size_t(i)] == i);
         // Ember turns a grey toward the reds.
         CHECK(finishRemap(Finish::Ember, pal)[100] >= 128);
+        // A finish that barely shows on the art gives way to one that does.
+        FrmFrame darkArt;
+        darkArt.width = 2, darkArt.height = 1;
+        darkArt.pixels = {10, 0};  // a dark grey, which gunmetal leaves as it is in this palette
+        CHECK(visibleFinish(Finish::Gunmetal, darkArt, pal) == Finish::Chrome);
+        CHECK(visibleFinish(Finish::Gold, darkArt, pal) == Finish::Gold);
+        CHECK(visibleFinish(Finish::None, darkArt, pal) == Finish::None);
         // A Tactics picture into Fallout art (itemart.h): a 200x100 half-transparent-edged white bar on nothing comes
         // out at most 90x60, aspect kept, opaque where covered, never transparent-index nor animated inside.
         RgbaImage bar;

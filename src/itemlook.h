@@ -23,4 +23,9 @@ Finish finishFor(const LootItem& item);
 // (229-254) are left alone, and nothing is mapped onto them.
 std::array<uint8_t, 256> finishRemap(Finish f, const std::array<Rgb, 256>& palette);
 
+// The finish as it will show on `art`: when the finish barely changes the picture (gold on brass knuckles), the next
+// metal that does (chrome, then black, copper, gunmetal, gold) is used instead, so a unique always looks different
+// from its base.
+Finish visibleFinish(Finish f, const FrmFrame& art, const std::array<Rgb, 256>& palette);
+
 }  // namespace canaveral

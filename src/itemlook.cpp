@@ -117,4 +117,32 @@ std::array<uint8_t, 256> finishRemap(Finish f, const std::array<Rgb, 256>& palet
     return remap;
 }
 
+Finish visibleFinish(Finish f, const FrmFrame& art, const std::array<Rgb, 256>& palette) {
+    if (f == Finish::None || art.pixels.empty()) return f;
+    // How far the finish moves the art's colours, on average over its visible pixels.
+    auto change = [&](Finish g) {
+        const auto remap = finishRemap(g, palette);
+        double sum = 0;
+        int n = 0;
+        for (uint8_t i : art.pixels) {
+            if (!i) continue;
+            const Rgb &a = palette[i], &b = palette[remap[i]];
+            sum += std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+            ++n;
+        }
+        return n ? sum / n : 0.0;
+    };
+    const double kEnough = 60;  // summed over the three channels
+    if (change(f) >= kEnough) return f;
+    Finish best = f;
+    double bestChange = change(f);
+    for (Finish g : {Finish::Chrome, Finish::Black, Finish::Copper, Finish::Gunmetal, Finish::Gold}) {
+        if (g == f) continue;
+        const double c = change(g);
+        if (c >= kEnough) return g;
+        if (c > bestChange) bestChange = c, best = g;
+    }
+    return best;
+}
+
 }  // namespace canaveral

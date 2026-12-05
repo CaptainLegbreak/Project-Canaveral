@@ -543,7 +543,9 @@ int main(int argc, char** argv) {
             o.fid = p->fid;
             // A unique lies there in its finish.
             if (gi.loot >= 0 && size_t(gi.loot) < drops.size()) {
-                const Finish f = finishFor(drops[size_t(gi.loot)]);
+                Finish f = finishFor(drops[size_t(gi.loot)]);
+                if (const Frm* art = r.objectArt(p->fid); art && !art->directions[0].empty())
+                    f = visibleFinish(f, art->directions[0][0], r.palette());
                 if (f != Finish::None) o.remap = finishRemaps[size_t(f)].data();
             }
             objs.push_back(o);

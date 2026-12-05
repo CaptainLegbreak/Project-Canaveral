@@ -96,6 +96,7 @@ int main(int argc, char** argv) {
         int textX = x0 + 8;
         Frm f;
         bool art = false;
+        Finish shown = finishFor(it);
         if (p && !p->picture.empty() && tactics) {
             const FrmFrame fr = toFalloutArt(tacticsItemPicture(*tactics, p->picture), pal, 90, 60);
             if (fr.width > 0) f.directions[0].push_back(fr), art = true;
@@ -108,7 +109,7 @@ int main(int argc, char** argv) {
         {
             if (art) {
                 const FrmFrame& fr = f.directions[0][0];
-                const Finish finish = finishFor(it);
+                const Finish finish = shown = visibleFinish(finishFor(it), fr, pal);
                 auto icon = [&](int ix, int iy, const std::array<uint8_t, 256>& remap) {
                     for (int y = 0; y < fr.height; ++y)
                         for (int x = 0; x < fr.width; ++x) {
@@ -136,7 +137,7 @@ int main(int argc, char** argv) {
         y += font.height + 4;
         std::string sub = std::string(qualityName(it.quality)) + " " + slotName(it.slot) + ": " + it.base + ", level " +
                           std::to_string(it.itemLevel);
-        if (finishFor(it) != Finish::None) sub += ", " + std::string(finishName(finishFor(it)));
+        if (shown != Finish::None) sub += ", " + std::string(finishName(shown));
         std::string clipped = sub;
         while (clipped.size() > 4 && textX + font.textWidth(clipped) > x0 + cardW - 8) clipped = clipped.substr(0, clipped.size() - 4) + "...";
         font.draw(img, textX, y, clipped, {150, 150, 150});
