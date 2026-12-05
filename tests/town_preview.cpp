@@ -3,6 +3,7 @@
 // hidden ones gone). Checks each frame for missing art.
 // Usage: town_preview <Fallout folder> <MAP> <out dir> [seconds] [WxH] [entrance|follow]
 // "follow" (the default) moves the window to where critters are walking, easing toward the nearest walker.
+#include "../src/level.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
 #include "../src/scriptworld.h"
@@ -44,7 +45,8 @@ int main(int argc, char** argv) {
     bool placed = false;
     std::vector<int> startTiles;
     for (const WorldObject& o : world.objects()) startTiles.push_back(o.tile);
-    int frames = 0, missing = 0, walkingFrames = 0;
+    int frames = 0, missing = 0, walkingFrames = 0, throughWalls = 0;
+    const Level level = buildLevel(map, contents);
     for (int f = 0; f < seconds * 5; ++f) {
         if (f) world.advance(2);
         MapContents scene;
@@ -65,6 +67,13 @@ int main(int argc, char** argv) {
             scene.objects[e].push_back(m);
         }
         walkingFrames += walking > 0;
+        // Nobody may stand in a wall, fence or scenery that blocks walking (unless a script put it there).
+        for (size_t i = 0; i < world.objects().size() && i < startTiles.size(); ++i) {
+            const WorldObject& o = world.objects()[i];
+            if (pidType(o.object.pid) != ObjType::Critter || o.tile == startTiles[i] || o.elevation != e || !g.validTile(o.tile))
+                continue;
+            throughWalls += (level.elevations[e].block[o.tile] & kBlockMove) != 0;
+        }
         if (follow) {
             // The walker nearest the window's middle; jump to the first one, then ease.
             int best = -1, bestD = 1 << 30;
@@ -97,8 +106,9 @@ int main(int argc, char** argv) {
     int moved = 0;
     for (size_t i = 0; i < world.objects().size() && i < startTiles.size(); ++i)
         moved += pidType(world.objects()[i].object.pid) == ObjType::Critter && world.objects()[i].tile != startTiles[i];
-    std::printf("%s: %d scripts ran on arrival; %d s of game time: %d critters moved, %d frames with someone walking; %d "
-                "frames, %d objects without art, %zu script errors\n",
-                argv[2], scripts, seconds, moved, walkingFrames, frames, missing, world.errors().size());
+    std::printf("%s: %d scripts ran on arrival; %d s of game time: %d critters moved, %d frames with someone walking, %d "
+                "critter-frames inside something that blocks walking; %d frames, %d objects without art, %zu script "
+                "errors\n",
+                argv[2], scripts, seconds, moved, walkingFrames, throughWalls, frames, missing, world.errors().size());
     return 0;
 }

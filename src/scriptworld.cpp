@@ -157,13 +157,9 @@ int ScriptWorld::advance(int ticks) {
                     o.path = le.present ? findPath(le, o.tile, o.walkTo, 200) : std::vector<int>{};
                     o.pathAt = 0;
                     if (o.path.empty()) {
-                        // No way around (or the target itself is blocked): head straight for it, as before.
-                        const HexPos next = g.neighbor(g.posOf(o.tile), g.direction(g.posOf(o.tile), g.posOf(o.walkTo)));
-                        if (!g.contains(next)) {
-                            o.walkTo = -1;
-                            break;
-                        }
-                        o.path = {g.tileOf(next)};
+                        // No way there (fenced in, or the target itself is blocked): stand still. Never through a wall.
+                        o.walkTo = -1;
+                        break;
                     }
                 }
                 o.tile = o.path[o.pathAt++];
