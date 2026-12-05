@@ -26,7 +26,7 @@ static std::string slots(int s) {
     if (s & kArmor) parts.push_back("armour");
     if ((s & kAccessory) == kAccessory) parts.push_back("accessories");
     else
-        for (int b : {kHead, kNeck, kWrist, kFeet, kCharm})
+        for (int b : {kHead, kNeck, kHand, kFeet, kCharm, kRing})
             if (s & b) parts.push_back(slotName(b));
     std::string out;
     for (const std::string& p : parts) out += (out.empty() ? "" : ", ") + p;
@@ -38,7 +38,10 @@ static std::string kindOf(const std::string& base) {
     auto has = [&](const char* k) { return base.find(k) != std::string::npos; };
     if (has("Shades")) return "Head";
     if (has("Tags") || has("Locket") || has("Necklace")) return "Neck";
-    if (has("Watch")) return "Wrist";
+    if (has("Watch") || has("Pip Boy") || has("Gloves")) return "Hand";
+    if (has("Key Ring")) return "Ring";
+    if (has("Talisman") || has("Pin")) return "Charm";
+    if (has("Spectacles")) return "Head";
     if (has("Boots")) return "Feet";
     if (has("Badge")) return "Charm";
     if (has("Armor") || has("Robe") || has("Jacket")) return "Armour";
@@ -51,7 +54,8 @@ int main() {
     std::printf("Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or a suffix), **Rare** (yellow: 3-6 "
                 "affixes and a made-up name), **Legendary** (orange: one Fallout 4 / 76 starred effect and 1-3 affixes), "
                 "**Unique** (gold: a named piece from the series with fixed powers). Weapons, armour and five accessory slots drop: "
-                "Head (hats and glasses), Neck, Wrist, Feet and Charm, on Fallout 2's own items; accessories are Magic, Rare or "
+                "Head (hats and glasses), Neck, Hand (gloves, Pip-Boys, watches), Feet, Charm and two Rings, on Fallout 2's own items "
+                "(the Key Ring's icon stands in for rings); accessories are Magic, Rare or "
                 "Unique, as Diablo II's jewellery is. An affix appears only on drops from monsters "
                 "of its level or deeper; each item takes one affix per family.\n\n");
     // Affixes by family.

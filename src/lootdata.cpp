@@ -13,8 +13,8 @@
 namespace canaveral {
 namespace {
 using P = Property;
-constexpr int M = kMelee, R = kRanged, W = kWeapon, A = kArmor, ANY = kAnySlot, HD = kHead, NK = kNeck, WR = kWrist,
-              FT = kFeet, CH = kCharm, JW = kNeck | kWrist | kCharm, ACC = kAccessory;
+constexpr int M = kMelee, R = kRanged, W = kWeapon, A = kArmor, ANY = kAnySlot, HD = kHead, NK = kNeck, WR = kHand,
+              FT = kFeet, CH = kCharm, RG = kRing, JW = kNeck | kHand | kRing | kCharm, ACC = kAccessory;
 }  // namespace
 
 const char* propertyName(Property p) {
@@ -718,13 +718,19 @@ const std::vector<UniqueItem>& uniqueList() {
             {"Vault 13 Locket", "Gold Locket", 12, "ResistAll:10 LifeRegen:3 Luck:1", "Fallout", "a keepsake from Vault 13"},
             {"Holy Water Necklace", "Necklace", 16, "PoisonResist:40 ResistAll:5 Life:25", "Fallout 3", "a Children of Atom charm"},
             {"Sierra Madre Necklace", "Necklace", 24, "LifeLeech:6 Life:30 CapsFind:40", "New Vegas", "a Sierra Madre trinket"},
-            // ----- Wrist: the watch and the Pip-Boys -----
+            // ----- Hand: gloves, watches and the Pip-Boys -----
             {"Cornelius' Gold Watch", "Cornelius' Gold Watch", 8, "AttackSpeed:10 CapsFind:40 Charisma:1", "Fallout 2", "Cornelius' pocket watch"},
             {"Pip-Boy 2000", "Watch", 4, "Intelligence:1 Perception:1 MagicFind:10", "Fallout", "the Vault Dweller's wrist computer"},
             {"Pip-Boy 3000", "Watch", 12, "Intelligence:1 AttackRating:20 AllSpecial:1", "Fallout 3", "the Lone Wanderer's Pip-Boy"},
             {"Pip-Boy 2500", "Watch", 16, "AttackRating:25 CriticalChance:8 Luck:1", "New Vegas", "the Pip-Boy glove from Vault 22"},
             {"Pip-Boy 3000 Mark IV", "Watch", 24, "AllSpecial:1 AttackRating:30 MagicFind:20", "Fallout 4", "the Sole Survivor's Pip-Boy"},
             {"Pip-Boy 2000 Mark VI", "Watch", 30, "AllSpecial:2 Life:30", "Fallout 76", "the Vault 76 dweller's Pip-Boy"},
+            {"Pip-Boy Medical Enhancer", "Pip Boy Medical Enhancer", 14, "LifeRegen:6 PoisonResist:30 Intelligence:1", "Fallout 2", "a Pip-Boy add-on that watches your health"},
+            {"Pip-Boy Lingual Enhancer", "Pip Boy Lingual Enhancer", 10, "Charisma:2 CapsFind:30 Intelligence:1", "Fallout 2", "a Pip-Boy add-on for silver tongues"},
+            {"Golden Boxing Gloves", "Plated Boxing Gloves", 16, "AttackSpeed:15 CrushingBlow:10 Strength:1", "Fallout 2", "the New Reno champion's gloves"},
+            // ----- Ring -----
+            {"Wedding Ring", "Key Ring", 6, "Life:25 Charisma:1 LifeRegen:3", "Fallout 4", "the Sole Survivor's wedding ring"},
+            {"Spouse's Wedding Ring", "Key Ring", 12, "Life:35 ResistAll:8 Luck:1", "Fallout 4", "the ring taken from Vault 111"},
             // ----- Feet: boots and leg pieces -----
             {"Destroyer's Legs", "Rubber Boots", 14, "FasterRun:20 Defense:6", "Fallout 4", "the Destroyer's leg armour"},
             {"Mantis Left Greave", "Rubber Boots", 10, "Agility:1 Perception:1 FasterRun:10", "Fallout 4", "the Mantis greave"},
@@ -745,6 +751,8 @@ const std::vector<UniqueItem>& uniqueList() {
             {"Vault Boy Bobblehead: Agility", "Sheriff's Badge", 10, "Agility:1 AttackSpeed:5", "Fallout 3", "a Vault Boy bobblehead"},
             {"Vault Boy Bobblehead: Luck", "Sheriff's Badge", 10, "Luck:1 MagicFind:10", "Fallout 3", "a Vault Boy bobblehead"},
             {"Lucky 38 Platinum Chip", "COC Badge", 26, "Luck:2 MagicFind:30 CapsFind:60", "New Vegas", "the chip that started it all"},
+            {"Ranger's Pin of the NCR", "Ranger Pin", 12, "AttackRating:20 Perception:1 ReduceVsHumans:10", "Fallout 2", "an NCR Ranger's pin"},
+            {"Arroyo Talisman", "Talisman", 4, "Life:15 Charisma:1 LifeRegen:2", "Fallout 2", "a tribal talisman from Arroyo"},
             {"Mothman Totem", "COC Badge", 22, "Perception:2 Sneak:15 CriticalChance:5", "Fallout 76", "a Mothman cultist's totem"},
         };
         std::vector<UniqueItem> out;

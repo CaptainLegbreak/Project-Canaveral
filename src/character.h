@@ -63,7 +63,8 @@ public:
     int wornGear() const { return wornGear_; }
     // Wears the carried armour (plain or dropped) with the most Armor Class once its affixes count. Returns its name.
     std::string wearBest(const ItemLibrary& items);
-    // Accessories (Head, Neck, Wrist, Feet, Charm: loot.h), one per slot: the gear index worn there, -1 none.
+    // Accessories (Head, Neck, Hand, Feet, Charm and two Rings: loot.h): the gear index worn in a slot, -1 none
+    // (the second ring is worn in kRingSecond).
     bool wearAccessory(int index);
     int accessoryIn(int slot) const;
     // Puts on the best carried accessory for each slot (quality first, then how much it carries). Returns how many.

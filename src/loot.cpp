@@ -18,7 +18,7 @@ const char* kRareRanged[] = {"Spitter", "Thunder", "Whisper", "Kiss", "Bark", "S
 const char* kRareMelee[] = {"Fang", "Bite", "Edge", "Sting", "Hammer", "Tooth", "Claw", "Mauler", "Splitter",
                             "Knuckle", "Cleaver", "Breaker", "Spike", "Rend"};
 const char* kRareTrinket[] = {"Charm", "Eye", "Band", "Token", "Knot", "Mark", "Sigil", "Loop", "Chain", "Tag",
-                              "Ward", "Keepsake"};
+                              "Ward", "Keepsake", "Grip", "Coil", "Spiral", "Hoop"};
 const char* kRareArmor[] = {"Hide", "Shell", "Coat", "Carapace", "Shroud", "Plate", "Mantle", "Skin", "Ward", "Husk",
                             "Wrap", "Bulwark", "Cuirass", "Duster"};
 
@@ -27,8 +27,9 @@ bool lootable(const ItemProto& p) {
     if (p.hidden()) return false;
     if (const int acc = LootTable::accessorySlot(p)) {
         // The named ones (Blondie's Dog Tags, Anna's Gold Locket, Cornelius' Gold Watch) only come as uniques.
-        static const char* kPlain[] = {"Mirrored Shades", "Dog Tags", "Gold Locket", "Necklace", "Watch", "Rubber Boots",
-                                       "Sheriff's Badge", "COC Badge"};
+        static const char* kPlain[] = {"Mirrored Shades", "Spectacles", "Dog Tags", "Gold Locket", "Necklace", "Watch",
+                                       "Boxing Gloves", "Plated Boxing Gloves", "Rubber Boots", "Sheriff's Badge",
+                                       "COC Badge", "Talisman", "Ranger Pin", "Key Ring"};
         for (const char* n : kPlain)
             if (p.name == n) return acc != 0;
         return false;
@@ -189,13 +190,17 @@ ItemProperty rolled(const Affix& a, std::mt19937& rng) {
 }  // namespace
 
 int LootTable::accessorySlot(const ItemProto& p) {
-    if (p.kind == ItemKind::Weapon || p.kind == ItemKind::Armor) return 0;
     const std::string& n = p.name;
+    // Fallout 2's boxing gloves are weapons; their icons serve as wearable gloves.
+    if (p.kind == ItemKind::Weapon) return (n == "Boxing Gloves" || n == "Plated Boxing Gloves") ? kHand : 0;
+    if (p.kind == ItemKind::Armor) return 0;
     auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
-    if (has("Shades") || has("Glasses") || has("Hat") || has("Helmet")) return kHead;
+    if (has("Shades") || has("Glasses") || has("Spectacles") || has("Hat") || has("Helmet")) return kHead;
     if (has("Dog Tags") || has("Locket") || has("Necklace")) return kNeck;
-    if (has("Watch")) return kWrist;
+    if (has("Watch") || n == "Pip Boy Lingual Enhancer" || n == "Pip Boy Medical Enhancer") return kHand;
     if (has("Boots")) return kFeet;
+    if (n == "Key Ring") return kRing;
+    if (n == "Talisman" || n == "Ranger Pin") return kCharm;
     if (has("Badge")) return n == "Stables ID Badge" ? 0 : kCharm;
     return 0;
 }
@@ -207,7 +212,8 @@ const char* slotName(int slot) {
         case kArmor: return "Armour";
         case kHead: return "Head";
         case kNeck: return "Neck";
-        case kWrist: return "Wrist";
+        case kHand: return "Hand";
+        case kRing: return "Ring";
         case kFeet: return "Feet";
         case kCharm: return "Charm";
     }
@@ -295,7 +301,9 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
     if (quality == Quality::Normal && (slot & kAccessory)) quality = Quality::Magic;  // never a plain trinket
     it.quality = quality;
     it.itemLevel = std::max(1, itemLevel);
-    it.name = base.name;
+    // The name a piece shows: the Key Ring stands in for a ring, so it shows as one.
+    const std::string shown = base.name == "Key Ring" ? "Ring" : base.name;
+    it.name = shown;
     std::vector<int> families;
     auto add = [&](bool prefix) -> const Affix* {
         std::vector<const Affix*> c;
@@ -326,7 +334,7 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
             const int kind = std::uniform_int_distribution<int>(0, 2)(rng);
             const Affix* pre = kind != 1 ? add(true) : nullptr;
             const Affix* suf = kind != 0 ? add(false) : nullptr;
-            it.name = std::string(pre ? std::string(pre->name) + " " : "") + base.name + (suf ? " " + std::string(suf->name) : "");
+            it.name = std::string(pre ? std::string(pre->name) + " " : "") + shown + (suf ? " " + std::string(suf->name) : "");
             break;
         }
         case Quality::Rare: {
@@ -358,7 +366,7 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
             }
             const int n = std::uniform_int_distribution<int>(1, 3)(rng);
             for (int k = 0; k < n; ++k) add(std::uniform_int_distribution<int>(0, 1)(rng) == 0);
-            it.name = std::string(e->name) + " " + base.name;
+            it.name = std::string(e->name) + " " + shown;
             break;
         }
     }

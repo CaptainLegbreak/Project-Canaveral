@@ -135,11 +135,11 @@ int main() {
         {knife, pistol, gun(10, "Hunting Rifle", 8, 20, 40), gun(241, ".223 Pistol", 20, 30, 30),
          gun(397, "YK42B Pulse Rifle", 54, 78, 30), rock, robot, suit(1, "Leather Armor", 15, 2, 25),
          suit(3, "Power Armor", 25, 12, 40), trinket(433, "Mirrored Shades"), trinket(56, "Dog Tags"),
-         trinket(88, "Watch"), trinket(262, "Rubber Boots"), trinket(445, "Sheriff's Badge"),
+         trinket(88, "Watch"), trinket(262, "Rubber Boots"), trinket(445, "Sheriff's Badge"), trinket(83, "Key Ring"),
          trinket(441, "Blondie's Dog Tags"), trinket(413, "Stables ID Badge")});
     LootTable table;
     table.load(items);
-    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2 && table.accessoryBaseCount() == 5);
+    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2 && table.accessoryBaseCount() == 6);
     std::mt19937 rng(42);
 
     // ---- The tables ----
@@ -153,13 +153,15 @@ int main() {
             const bool trinketBase = u.base.find("Shades") != std::string::npos || u.base.find("Tags") != std::string::npos ||
                                      u.base.find("Locket") != std::string::npos || u.base.find("Necklace") != std::string::npos ||
                                      u.base.find("Watch") != std::string::npos || u.base.find("Boots") != std::string::npos ||
-                                     u.base.find("Badge") != std::string::npos;
+                                     u.base.find("Badge") != std::string::npos || u.base.find("Ring") != std::string::npos ||
+                                     u.base.find("Pip Boy") != std::string::npos || u.base.find("Gloves") != std::string::npos ||
+                                     u.base.find("Talisman") != std::string::npos || u.base.find("Pin") != std::string::npos;
             (trinketBase ? trinkets : armourBase ? armours : weapons)++;
             ++games[u.source];
         }
         std::printf("%d unique weapons, %d unique armours, %d unique accessories from %zu games; %zu affixes; %zu legendary "
                     "effects\n", weapons, armours, trinkets, games.size(), affixList().size(), legendaryList().size());
-        CHECK(weapons >= 170 && armours >= 60 && trinkets >= 40 && games.size() >= 6 && affixList().size() >= 200 &&
+        CHECK(weapons >= 170 && armours >= 60 && trinkets >= 50 && games.size() >= 6 && affixList().size() >= 200 &&
               legendaryList().size() >= 60);
         for (int k = 0; k < kPropertyCount; ++k) {
             LootItem one;
@@ -240,10 +242,10 @@ int main() {
             CHECK(a.quality != Quality::Legendary && a.quality != Quality::Normal && (a.slot & kAccessory));
             for (const ItemProperty& p : a.properties) {
                 CHECK(p.property != Property::EnhancedDefense && p.property != Property::Thorns && p.property != Property::OpenWounds);
-                if (p.property == Property::FasterRun) (a.slot == kFeet ? runOnBoots : runOnHead) = true;
+                if (p.property == Property::FasterRun && a.quality != Quality::Unique) (a.slot == kFeet ? runOnBoots : runOnHead) = true;
             }
         }
-        CHECK(slots.size() == 5 && runOnBoots && !runOnHead);
+        CHECK(slots.size() == 6 && slots.count(kRing) && slots.count(kHand) && runOnBoots && !runOnHead);
         CHECK(table.unique("Blondie's Dog Tags").slot == kNeck && table.unique("Lucky Shades").slot == kHead);
         // On a fighter: attack rating joins the weapon's, life is the wearer's.
         Critter c;

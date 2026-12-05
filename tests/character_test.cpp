@@ -124,6 +124,22 @@ int main() {
         CHECK(c.wearBestAccessories() == 1 && c.accessoryIn(kNeck) == int(c.gear().size()) - 1);
         const Critter f3 = c.fighting(items);
         CHECK(f3.maxHitPoints == c.maxHitPoints() + 10 + 30 && f3.weapon.loot[Property::AttackRating] == 20);
+        // Two rings, both worn; a third, worse one stays in the pack.
+        LootItem ring;
+        ring.pid = 83;
+        ring.slot = kRing;
+        ring.quality = Quality::Rare;
+        ring.properties = {{Property::Life, 10, 10}, {Property::Luck, 1, 1}};
+        LootItem weak = ring;
+        weak.quality = Quality::Magic;
+        weak.properties = {{Property::Life, 1, 1}};
+        c.take(weak);
+        c.take(ring);
+        c.take(ring);
+        CHECK(c.wearBestAccessories() == 3 && c.accessoryIn(kRing) >= 0 && c.accessoryIn(kRingSecond) >= 0 &&
+              c.accessoryIn(kRing) != c.accessoryIn(kRingSecond));
+        const Critter f4 = c.fighting(items);
+        CHECK(f4.maxHitPoints == f3.maxHitPoints + 20);
     }
     if (failures) return 1;
     std::printf("character: ok\n");

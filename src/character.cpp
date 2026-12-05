@@ -187,7 +187,10 @@ std::string Character::wieldBest(const ItemLibrary& items) {
 
 bool Character::wearAccessory(int index) {
     if (index < 0 || index >= int(gear_.size()) || !(gear_[size_t(index)].slot & kAccessory)) return false;
-    accessories_[gear_[size_t(index)].slot] = index;
+    int slot = gear_[size_t(index)].slot;
+    // Two rings: the second goes on the other hand.
+    if (slot == kRing && accessories_.count(kRing) && accessories_[kRing] != index) slot = kRingSecond;
+    accessories_[slot] = index;
     return true;
 }
 
@@ -198,15 +201,23 @@ int Character::accessoryIn(int slot) const {
 
 int Character::wearBestAccessories() {
     std::map<int, std::pair<int, int>> best;  // slot -> (score, index)
+    std::pair<int, int> secondRing{-1, -1};
     for (size_t k = 0; k < gear_.size(); ++k) {
         const LootItem& g = gear_[k];
         if (!(g.slot & kAccessory)) continue;
         const int score = int(g.quality) * 100 + int(g.properties.size()) * 10 + g.itemLevel;
         auto it = best.find(g.slot);
-        if (it == best.end() || score > it->second.first) best[g.slot] = {score, int(k)};
+        if (it == best.end() || score > it->second.first) {
+            if (g.slot == kRing && it != best.end()) secondRing = it->second;  // the old best is now second
+            best[g.slot] = {score, int(k)};
+        } else if (g.slot == kRing && score > secondRing.first) {
+            secondRing = {score, int(k)};
+        }
     }
+    accessories_.clear();
     for (auto& [slot, b] : best) accessories_[slot] = b.second;
-    return int(best.size());
+    if (secondRing.second >= 0) accessories_[kRingSecond] = secondRing.second;
+    return int(accessories_.size());
 }
 
 int Character::magicFind() const {

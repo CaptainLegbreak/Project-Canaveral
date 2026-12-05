@@ -38,10 +38,12 @@ struct ItemProperty {
 enum Slot : int {
     kMelee = 1, kRanged = 2, kWeapon = 3, kArmor = 4,
     // Accessories, Canaveral's take on Diablo II's helm, amulet, rings, boots and charms, on Fallout 2's own items:
-    // Head (hats and glasses: the Mirrored Shades), Neck (dog tags, lockets, necklaces), Wrist (the watch), Feet (the
-    // rubber boots) and Charm (badges).
-    kHead = 8, kNeck = 16, kWrist = 32, kFeet = 64, kCharm = 128,
-    kAccessory = kHead | kNeck | kWrist | kFeet | kCharm,
+    // Head (hats and glasses: the Mirrored Shades, Spectacles), Neck (dog tags, lockets, necklaces), Hand (gloves,
+    // Pip-Boys, watches), Feet (the rubber boots), Charm (badges, talismans) and two Rings (the Key Ring's icon stands
+    // in until a ring is drawn).
+    kHead = 8, kNeck = 16, kHand = 32, kFeet = 64, kCharm = 128, kRing = 256,
+    kAccessory = kHead | kNeck | kHand | kFeet | kCharm | kRing,
+    kRingSecond = 512,  // where a character wears its second ring (never an item's slot)
     kAnySlot = kWeapon | kArmor | kAccessory
 };
 const char* slotName(int slot);  // "Head", "Neck", ... for one slot
