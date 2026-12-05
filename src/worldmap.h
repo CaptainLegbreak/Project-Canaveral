@@ -5,6 +5,7 @@
 // while it walks, and each square it enters may stop it for an encounter rolled from that square's table.
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <random>
@@ -41,6 +42,13 @@ public:
     const WorldSquare* squareAt(int px, int py) const { return square(px / kSquarePixels, py / kSquarePixels); }
     const WorldArea* area(const std::string& name) const;
     const std::vector<WorldArea>& areas() const { return areas_; }
+    // Each tile's walk mask (worldmap.txt walk_mask_name, data\\<name>.msk): one bit per pixel, 1 where the party
+    // can't walk (the sea). `read` fetches a mask file's bytes by its name; tiles without one are all walkable.
+    int loadWalkMasks(const std::function<bool(const std::string& name, std::vector<uint8_t>* out)>& read);
+    bool water(int px, int py) const;
+    // A walkable way from one point to another around the sea: waypoints in pixels, ending at the goal (empty when
+    // there is none). Straight when nothing is in the way.
+    std::vector<std::pair<int, int>> route(int x0, int y0, int x1, int y1) const;
     // The terrain's travel cost (worldmap.txt terrain_types: Desert 1, Mountain 2): pace is divided by it.
     int cost(Terrain t) const { return costs_[int(t)]; }
 
@@ -49,6 +57,10 @@ private:
     std::vector<WorldSquare> squares_;
     std::vector<WorldArea> areas_;
     int costs_[4] = {1, 2, 1, 1};
+    int tilesAcross_ = 4;
+    std::vector<std::string> maskNames_;            // by tile
+    std::vector<std::vector<uint8_t>> masks_;       // by tile: 300 rows of 44 bytes
+    bool clearLine(int x0, int y0, int x1, int y1) const;
 };
 
 // What happened on a journey.
@@ -57,6 +69,7 @@ struct JourneyStop {
     int x = 0, y = 0;  // where, in world map pixels
     std::string table;
     const EncounterEntry* encounter = nullptr;  // null: arrived
+    bool unreachable = false;  // no way there on foot (the Enclave's oil rig): the party never set out
 };
 
 struct TravelOptions {
@@ -66,7 +79,7 @@ struct TravelOptions {
     int avoidChance = 0;
 };
 
-// Walks from (x0,y0) to (x1,y1). Every square entered rolls its chance for the time of day; on success the square's
+// Walks from (x0,y0) to (x1,y1), around the sea when the walk masks are loaded. Every square entered rolls its chance for the time of day; on success the square's
 // table is rolled (conditions through ctx) and the journey stops there. Returns where it stopped and when.
 JourneyStop travel(const WorldMap& map, const EncounterLibrary& encounters, int x0, int y0, int x1, int y1,
                    const TravelOptions& opt, const EncounterContext& ctx, std::mt19937& rng);

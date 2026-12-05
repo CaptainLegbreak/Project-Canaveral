@@ -63,6 +63,37 @@ int main() {
     opt.pixelsPerHour = 10.0f;
     opt.avoidChance = 100;
     CHECK(!travel(map, enc, 25, 25, 325, 25, opt, ctx, rng).encounter);
+    // The sea: a wall of water across tile 0 from x 150 to 199, top to y 249. The way goes round below it.
+    {
+        std::string wm2 = wm;
+        const size_t at = wm2.find("[Tile 0]\n") + 9;
+        wm2.insert(at, "walk_mask_name=wall\n");
+        WorldMap sea;
+        CHECK(sea.parse(wm2, city));
+        CHECK(sea.loadWalkMasks([](const std::string& name, std::vector<uint8_t>* out) {
+            if (name != "wall") return false;
+            out->assign(300 * 44, 0);
+            for (int y = 0; y < 250; ++y)
+                for (int x = 150; x < 200; ++x) (*out)[size_t(y * 44 + x / 8)] |= uint8_t(0x80 >> (x % 8));
+            return true;
+        }) == 1);
+        CHECK(sea.water(160, 10) && !sea.water(160, 260) && !sea.water(100, 10) && !sea.water(500, 10));
+        CHECK(map.route(25, 25, 325, 25).size() == 1);  // no masks: straight
+        const auto way = sea.route(25, 25, 325, 25);
+        CHECK(way.size() >= 2 && way.back() == std::make_pair(325, 25));
+        bool below = false;
+        for (const auto& [x, y] : way) below |= y >= 250;
+        CHECK(below);
+        // Walked: never a step on water, and it takes longer than the straight line would.
+        TravelOptions quiet;
+        quiet.startMinuteOfDay = 22 * 60;
+        quiet.pixelsPerHour = 1000.0f;
+        const JourneyStop around = travel(sea, enc, 25, 25, 325, 25, quiet, ctx, rng);
+        CHECK(!around.encounter && around.x == 325 && around.minutes > travel(map, enc, 25, 25, 325, 25, quiet, ctx, rng).minutes);
+        // Into the sea itself: no way there, and the party stays put.
+        const JourneyStop wet = travel(sea, enc, 25, 25, 175, 100, quiet, ctx, rng);
+        CHECK(wet.unreachable && wet.x == 25 && wet.minutes == 0);
+    }
     if (failures) return 1;
     std::printf("worldmap: ok\n");
     return 0;

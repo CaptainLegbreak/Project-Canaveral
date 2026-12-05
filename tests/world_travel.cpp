@@ -5,6 +5,7 @@
 #include "../src/dialogue.h"
 #include "../src/worldmap.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 
@@ -27,6 +28,11 @@ int main(int argc, char** argv) {
         std::printf("cannot read the world map\n");
         return 1;
     }
+    const int masks = map.loadWalkMasks([&](const std::string& name, std::vector<uint8_t>* out) {
+        std::string upper = name;
+        for (char& c : upper) c = char(std::toupper(static_cast<unsigned char>(c)));
+        return master->read("DATA\\" + upper + ".MSK", out);
+    });
     const WorldArea* from = map.area(argv[2]);
     const WorldArea* to = map.area(argv[3]);
     if (!from || !to) {
@@ -41,12 +47,18 @@ int main(int argc, char** argv) {
     std::mt19937 rng(argc > 5 ? unsigned(std::atoi(argv[5])) : 1u);
     TravelOptions opt;
     opt.avoidChance = argc > 6 ? std::atoi(argv[6]) : 0;
-    std::printf("%dx%d squares, %zu places; %s (%d,%d) to %s (%d,%d)\n", map.width(), map.height(), map.areas().size(),
-                from->name.c_str(), from->x, from->y, to->name.c_str(), to->x, to->y);
+    const auto way = map.route(from->x, from->y, to->x, to->y);
+    std::printf("%dx%d squares, %d walk masks, %zu places; %s (%d,%d) to %s (%d,%d), %zu waypoints\n", map.width(),
+                map.height(), masks, map.areas().size(),
+                from->name.c_str(), from->x, from->y, to->name.c_str(), to->x, to->y, way.size());
     int x = from->x, y = from->y, clock = opt.startMinuteOfDay, encounters = 0;
     for (int leg = 0; leg < 50; ++leg) {
         opt.startMinuteOfDay = clock;
         const JourneyStop s = travel(map, enc, x, y, to->x, to->y, opt, ctx, rng);
+        if (s.unreachable) {
+            std::printf("no way to %s on foot\n", to->name.c_str());
+            return 0;
+        }
         clock += s.minutes;
         const int day = clock / 1440 + 1, hh = (clock % 1440) / 60, mm = clock % 60;
         if (!s.encounter) {

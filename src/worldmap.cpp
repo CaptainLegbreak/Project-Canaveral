@@ -81,6 +81,12 @@ bool WorldMap::parse(const std::string& worldmapTxt, const std::string& cityTxt)
         } else if (section == "tile data") {
             if (key == "num_horizontal_tiles") tilesAcross = std::max(1, std::atoi(value.c_str()));
         } else if (section.compare(0, 5, "tile ") == 0 && std::isdigit(static_cast<unsigned char>(section[5]))) {
+            if (key == "walk_mask_name") {
+                const size_t tile = size_t(std::atoi(section.c_str() + 5));
+                if (maskNames_.size() <= tile) maskNames_.resize(tile + 1);
+                maskNames_[tile] = value;
+                return;
+            }
             const size_t us = key.find('_');
             if (us == std::string::npos || !std::isdigit(static_cast<unsigned char>(key[0]))) return;
             const auto f = split(value, ',');
@@ -97,6 +103,7 @@ bool WorldMap::parse(const std::string& worldmapTxt, const std::string& cityTxt)
         }
     });
     if (maxTile < 0) return false;
+    tilesAcross_ = tilesAcross;
     width_ = tilesAcross * kTileSquaresX;
     height_ = (maxTile / tilesAcross + 1) * kTileSquaresY;
     squares_.assign(size_t(width_) * size_t(height_), WorldSquare{});
@@ -141,6 +148,94 @@ const WorldArea* WorldMap::area(const std::string& name) const {
     return nullptr;
 }
 
+int WorldMap::loadWalkMasks(const std::function<bool(const std::string&, std::vector<uint8_t>*)>& read) {
+    masks_.assign(maskNames_.size(), {});
+    int loaded = 0;
+    for (size_t t = 0; t < maskNames_.size(); ++t)
+        if (!maskNames_[t].empty() && read(maskNames_[t], &masks_[t])) ++loaded;
+    return loaded;
+}
+
+bool WorldMap::water(int px, int py) const {
+    constexpr int tileW = kTileSquaresX * kSquarePixels, tileH = kTileSquaresY * kSquarePixels, rowBytes = 44;
+    if (px < 0 || py < 0 || px >= width_ * kSquarePixels || py >= height_ * kSquarePixels) return true;  // off the map
+    const size_t tile = size_t((py / tileH) * tilesAcross_ + px / tileW);
+    if (tile >= masks_.size() || masks_[tile].empty()) return false;
+    const int x = px % tileW, y = py % tileH;
+    const size_t at = size_t(y) * rowBytes + size_t(x / 8);
+    return at < masks_[tile].size() && ((masks_[tile][at] >> (7 - x % 8)) & 1);
+}
+
+bool WorldMap::clearLine(int x0, int y0, int x1, int y1) const {
+    const int n = std::max(std::abs(x1 - x0), std::abs(y1 - y0));
+    for (int i = 0; i <= n; i += 2) {
+        const int x = n ? x0 + (x1 - x0) * i / n : x0, y = n ? y0 + (y1 - y0) * i / n : y0;
+        if (water(x, y)) return false;
+    }
+    return !water(x1, y1);
+}
+
+std::vector<std::pair<int, int>> WorldMap::route(int x0, int y0, int x1, int y1) const {
+    if (clearLine(x0, y0, x1, y1)) return {{x1, y1}};
+    // A* over 10-pixel cells, eight ways, then pulled tight: a waypoint is kept only where a straight line would
+    // cross water.
+    constexpr int cell = 10;
+    const int cw = width_ * kSquarePixels / cell, ch = height_ * kSquarePixels / cell;
+    auto id = [&](int cx, int cy) { return cy * cw + cx; };
+    auto open = [&](int cx, int cy) {
+        return cx >= 0 && cy >= 0 && cx < cw && cy < ch && !water(cx * cell + cell / 2, cy * cell + cell / 2);
+    };
+    const int sx = std::clamp(x0 / cell, 0, cw - 1), sy = std::clamp(y0 / cell, 0, ch - 1);
+    const int gx = std::clamp(x1 / cell, 0, cw - 1), gy = std::clamp(y1 / cell, 0, ch - 1);
+    std::vector<float> cost(size_t(cw) * size_t(ch), 1e30f);
+    std::vector<int> from(size_t(cw) * size_t(ch), -1);
+    using Node = std::pair<float, int>;
+    std::vector<Node> heap;
+    auto h = [&](int cx, int cy) { return std::hypot(float(cx - gx), float(cy - gy)); };
+    cost[size_t(id(sx, sy))] = 0;
+    heap.push_back({h(sx, sy), id(sx, sy)});
+    bool found = false;
+    while (!heap.empty()) {
+        std::pop_heap(heap.begin(), heap.end(), std::greater<Node>());
+        const int cur = heap.back().second;
+        heap.pop_back();
+        const int cx = cur % cw, cy = cur / cw;
+        if (cx == gx && cy == gy) {
+            found = true;
+            break;
+        }
+        for (int dy = -1; dy <= 1; ++dy)
+            for (int dx = -1; dx <= 1; ++dx) {
+                if (!dx && !dy) continue;
+                const int nx = cx + dx, ny = cy + dy;
+                // The start and goal cells may sit on the shore's mask edge: let the walk leave and reach them.
+                if (!open(nx, ny) && !(nx == gx && ny == gy)) continue;
+                const float c = cost[size_t(cur)] + ((dx && dy) ? 1.4142f : 1.0f);
+                if (c >= cost[size_t(id(nx, ny))]) continue;
+                cost[size_t(id(nx, ny))] = c;
+                from[size_t(id(nx, ny))] = cur;
+                heap.push_back({c + h(nx, ny), id(nx, ny)});
+                std::push_heap(heap.begin(), heap.end(), std::greater<Node>());
+            }
+    }
+    if (!found) return {};
+    std::vector<std::pair<int, int>> cells;
+    for (int c = id(gx, gy); c >= 0; c = from[size_t(c)]) cells.push_back({(c % cw) * cell + cell / 2, (c / cw) * cell + cell / 2});
+    std::reverse(cells.begin(), cells.end());
+    cells.back() = {x1, y1};
+    std::vector<std::pair<int, int>> out;
+    std::pair<int, int> at{x0, y0};
+    size_t k = 0;
+    while (k < cells.size()) {
+        size_t far = k;
+        while (far + 1 < cells.size() && clearLine(at.first, at.second, cells[far + 1].first, cells[far + 1].second)) ++far;
+        out.push_back(cells[far]);
+        at = cells[far];
+        k = far + 1;
+    }
+    return out;
+}
+
 int dayPart(int minuteOfDay) {
     const int m = ((minuteOfDay % 1440) + 1440) % 1440;
     if (m >= 6 * 60 && m < 12 * 60) return 0;
@@ -162,16 +257,30 @@ JourneyStop travel(const WorldMap& map, const EncounterLibrary& encounters, int 
                    const TravelOptions& opt, const EncounterContext& ctx, std::mt19937& rng) {
     JourneyStop stop;
     double x = x0, y = y0, minutes = 0;
-    const double length = std::hypot(double(x1 - x0), double(y1 - y0));
     int lastSx = x0 / WorldMap::kSquarePixels, lastSy = y0 / WorldMap::kSquarePixels;
-    // One pixel at a time: the pace (and so the clock) follows the terrain underfoot.
-    const int steps = int(std::ceil(length));
+    // Around the sea, then one pixel at a time: the pace (and so the clock) follows the terrain underfoot.
+    const auto way = map.route(x0, y0, x1, y1);
+    if (way.empty()) {
+        stop.x = x0;
+        stop.y = y0;
+        stop.unreachable = true;
+        return stop;
+    }
+    std::vector<std::pair<double, double>> points;
+    double ax = x0, ay = y0;
+    for (const auto& [wx, wy] : way) {
+        const int n = std::max(1, int(std::ceil(std::hypot(wx - ax, wy - ay))));
+        for (int i = 1; i <= n; ++i) points.push_back({ax + (wx - ax) * i / n, ay + (wy - ay) * i / n});
+        ax = wx;
+        ay = wy;
+    }
+    const int steps = int(points.size());
     for (int i = 1; i <= steps; ++i) {
         const WorldSquare* here = map.squareAt(int(x), int(y));
         const int cost = here ? map.cost(here->terrain) : 1;
         minutes += 60.0 * cost / std::max(0.1f, opt.pixelsPerHour);
-        x = x0 + (x1 - x0) * double(i) / steps;
-        y = y0 + (y1 - y0) * double(i) / steps;
+        x = points[size_t(i - 1)].first;
+        y = points[size_t(i - 1)].second;
         const int sx = int(x) / WorldMap::kSquarePixels, sy = int(y) / WorldMap::kSquarePixels;
         if (sx == lastSx && sy == lastSy) continue;
         lastSx = sx;
