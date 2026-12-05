@@ -6,7 +6,7 @@
 //        [hostile: the map's people are raiders too] [radius: only the critters within this many hexes of the player]
 //        [encounter seed] [companion: a tribal warrior with a spear follows the player, set to stay close and to go
 //        for whoever attacks him, as Fallout 2's party settings put it] [elites: every encounter group brings its elites
-//        (a unique boss, a champion pack or a legendary enemy) instead of now and then]
+//        (a unique boss, a champion pack or a legendary enemy) instead of now and then] [uniques: every drop a unique]
 // <MAP> may be "enc:<encounter table>" (Fallout 2, e.g. enc:DstN): the world map's table is rolled for a level-4
 // player, one of its maps is loaded and the encounter's groups stand around the player instead of the map's critters.
 // Or "trip:<from>><to>" (e.g. "trip:Den>Vault City"): the party walks the world map and the first encounter on
@@ -19,6 +19,7 @@
 #include "../src/worldmap.h"
 #include "../src/font.h"
 #include "../src/elites.h"
+#include "../src/itemlook.h"
 #include "../src/loot.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
@@ -164,10 +165,14 @@ int main(int argc, char** argv) {
         if (dead.character || killer < 0 || !sk.critters()[size_t(killer)].character) return;
         // Elites drop more and better (elites.h): a unique boss twice, a legendary enemy something legendary.
         const EliteDrops ed = eliteDrops(EliteRank(dead.elite));
-        for (int chance = ed.dropPercent; chance > 0; chance -= 100) {
+        for (int chance = argc > 13 && std::string(argv[13]) == "uniques" ? 200 : ed.dropPercent; chance > 0; chance -= 100) {
             if (std::uniform_int_distribution<int>(1, 100)(lootRng) > chance) continue;
             const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]) + ed.magicFind;
-            const LootItem it = lootTable.rollAtLeast(dead.level, mf, Quality(ed.minimumQuality), lootRng);
+            // [uniques] after [elites]: every drop a unique (to see their finishes on the ground).
+            const bool allUniques = argc > 13 && std::string(argv[13]) == "uniques";
+            const LootItem it = allUniques ? lootTable.unique(uniqueList()[std::uniform_int_distribution<size_t>(
+                                                 0, uniqueList().size() - 1)(lootRng)].name)
+                                           : lootTable.rollAtLeast(dead.level, mf, Quality(ed.minimumQuality), lootRng);
             if (it.pid < 0) continue;
             drops.push_back(it);
             sk.ground().push_back({dead.tile, it.pid, 1, int(drops.size()) - 1});
@@ -303,6 +308,9 @@ int main(int argc, char** argv) {
     s.setLight(&light);
     // The map's critters on this elevation, where the world has them.
     MapRenderer r(master.get(), critterDat.get());
+    // Uniques' finishes (itemlook.h), one remap each.
+    std::vector<std::array<uint8_t, 256>> finishRemaps;
+    for (int f = 0; f < int(Finish::Count); ++f) finishRemaps.push_back(finishRemap(Finish(f), r.palette()));
     // The hero with a weapon his own art can't hold wears his alias's art for everything, as Fallout dresses the
     // player (the tribal Chosen One with a rifle is the jumpsuit art from head to toe, hit, falling or firing).
     if (hero.weaponArt > 0) {
@@ -533,6 +541,11 @@ int main(int argc, char** argv) {
             o.tile = gi.tile;
             o.pid = gi.pid;
             o.fid = p->fid;
+            // A unique lies there in its finish.
+            if (gi.loot >= 0 && size_t(gi.loot) < drops.size()) {
+                const Finish f = finishFor(drops[size_t(gi.loot)]);
+                if (f != Finish::None) o.remap = finishRemaps[size_t(f)].data();
+            }
             objs.push_back(o);
         }
         for (const Critter& c : s.critters()) {

@@ -219,7 +219,8 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
             const ObjType t = pidType(o->pid);
             if (opt.eggTile >= 0 && opt.protos && (t == ObjType::Wall || t == ObjType::Scenery) && !(o->flags & 0xFC000))
                 egg = hidesPlayer(o->tile, opt.eggTile, opt.protos->extendedFlagsOf(o->pid), (o->flags & 0x10000000) != 0);
-            sprites.push_back({{c.x - fr.width / 2, c.y - fr.height + 1}, &fr, egg, opt.light ? opt.light->at(o->tile) : 65536});
+            sprites.push_back({{c.x - fr.width / 2, c.y - fr.height + 1}, &fr, egg, opt.light ? opt.light->at(o->tile) : 65536,
+                               false, o->remap});
         }
     }
     if (opt.roofs) addSquares(true);
@@ -276,8 +277,9 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
         const FrmFrame& fr = *s.frame;
         for (int j = 0; j < fr.height; ++j)
             for (int i = 0; i < fr.width; ++i) {
-                const uint8_t c = fr.pixels[size_t(j) * fr.width + i];
+                uint8_t c = fr.pixels[size_t(j) * fr.width + i];
                 if (!c) continue;
+                if (s.remap) c = s.remap[c];
                 if (s.pos.x + i < minX || s.pos.y + j < minY || s.pos.x + i >= maxX || s.pos.y + j >= maxY) continue;
                 uint8_t* o = &img.rgb[(size_t(s.pos.y - minY + j) * img.width + (s.pos.x - minX + i)) * 3];
                 int light = s.light;

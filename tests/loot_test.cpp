@@ -2,6 +2,7 @@
 // what every kind of property does in a fight.
 #include "../src/balance.h"
 #include "../src/loadout.h"
+#include "../src/itemlook.h"
 #include "../src/loot.h"
 
 #include <cstdio>
@@ -336,6 +337,44 @@ int main() {
         CHECK(guarded.seconds > bare.seconds * 1.5f);
     }
     CHECK(magicFindFromLuck(5) == 0 && magicFindFromLuck(10) == 25 && magicFindFromLuck(2) == 0);
+
+    // ---- How uniques look (itemlook.h) ----
+    {
+        LootItem plain;
+        plain.quality = Quality::Rare;
+        plain.name = "Gold Thing";
+        CHECK(finishFor(plain) == Finish::None);
+        LootItem u;
+        u.quality = Quality::Unique;
+        u.name = "Golden Gun";
+        u.base = "10mm Pistol";
+        CHECK(finishFor(u) == Finish::Gold);
+        u.name = "Hothead";
+        u.properties = {{Property::FireDamage, 10, 20}};
+        CHECK(finishFor(u) == Finish::Ember);
+        u.properties = {{Property::PlasmaDamage, 5, 15}};
+        CHECK(finishFor(u) == Finish::Toxic);
+        u.properties.clear();
+        const Finish once = finishFor(u);
+        CHECK(once != Finish::None && finishFor(u) == once);  // fixed for its name
+        u.base = "Blondie's Dog Tags";  // its own picture
+        CHECK(finishFor(u) == Finish::None);
+        // A made-up palette: greys, a red ramp and animated colours at the end.
+        std::array<Rgb, 256> pal{};
+        for (int i = 0; i < 256; ++i)
+            pal[size_t(i)] = i < 128 ? Rgb{uint8_t(i * 2), uint8_t(i * 2), uint8_t(i * 2)} : Rgb{uint8_t(i), uint8_t(i / 3), 0};
+        for (int f = 0; f < int(Finish::Count); ++f) {
+            const auto remap = finishRemap(Finish(f), pal);
+            CHECK(remap[0] == 0);
+            for (int i = 229; i <= 254; ++i) CHECK(remap[size_t(i)] == i);
+            for (int i = 1; i < 256; ++i)
+                if (i < 229 || i > 254) CHECK(remap[size_t(i)] != 0 && (remap[size_t(i)] < 229 || remap[size_t(i)] > 254));
+        }
+        const auto none = finishRemap(Finish::None, pal);
+        for (int i = 0; i < 256; ++i) CHECK(none[size_t(i)] == i);
+        // Ember turns a grey toward the reds.
+        CHECK(finishRemap(Finish::Ember, pal)[100] >= 128);
+    }
     if (failures) return 1;
     std::printf("loot: ok\n");
     return 0;

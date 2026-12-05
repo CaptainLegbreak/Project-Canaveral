@@ -1,10 +1,11 @@
 // Draws Diablo II style item cards for rolled drops: each piece's Fallout 2 inventory icon, its name in its quality's
 // colour, its base, item level and properties. A look at what drops, with the art that will show in the game.
 // Usage: loot_cards <Fallout 2 folder> <out.ppm> [item level, default 15] [seed] [count, default 12]
-//        [kind: any | weapon | armor | accessory | unique | bases (every accessory base's icon)]
+//        [kind: any | weapon | armor | accessory | unique | bases (every accessory base's icon) | uniques (all, base icon over the unique's finish)]
 #include "../src/falloutmap.h"
 #include "../src/font.h"
 #include "../src/frm.h"
+#include "../src/itemlook.h"
 #include "../src/loot.h"
 #include "../src/maprender.h"
 
@@ -46,7 +47,13 @@ int main(int argc, char** argv) {
                 it.name = it.base = p.name;
                 pieces.push_back(it);
             }
-    for (int tries = 0; kind != "bases" && int(pieces.size()) < count && tries < 100000; ++tries) {
+    // "uniques": every unique, its base's icon beside the icon in its finish.
+    if (kind == "uniques")
+        for (const UniqueItem& u : uniqueList()) {
+            LootItem it = table.unique(u.name);
+            if (it.pid >= 0) pieces.push_back(it);
+        }
+    for (int tries = 0; kind != "bases" && kind != "uniques" && int(pieces.size()) < count && tries < 100000; ++tries) {
         LootItem it;
         if (kind == "unique") {
             const auto& u = uniqueList()[std::uniform_int_distribution<size_t>(0, uniqueList().size() - 1)(rng)];
@@ -86,15 +93,25 @@ int main(int argc, char** argv) {
             Frm f;
             if (master->read("ART\\INVEN\\" + name, &b) && parseFrm(b, &f) && !f.directions[0].empty()) {
                 const FrmFrame& fr = f.directions[0][0];
-                const int ix = x0 + 8, iy = y0 + 8;
-                for (int y = 0; y < fr.height; ++y)
-                    for (int x = 0; x < fr.width; ++x) {
-                        const uint8_t i = fr.pixels[size_t(y) * fr.width + x];
-                        if (!i || ix + x >= img.width || iy + y >= img.height) continue;  // 0 is see-through
-                        uint8_t* q = &img.rgb[(size_t(iy + y) * img.width + ix + x) * 3];
-                        q[0] = pal[i].r, q[1] = pal[i].g, q[2] = pal[i].b;
-                    }
-                textX = x0 + 8 + std::min(fr.width, 90) + 8;
+                const Finish finish = finishFor(it);
+                auto icon = [&](int ix, int iy, const std::array<uint8_t, 256>& remap) {
+                    for (int y = 0; y < fr.height; ++y)
+                        for (int x = 0; x < fr.width; ++x) {
+                            const uint8_t i = remap[fr.pixels[size_t(y) * fr.width + x]];
+                            if (!i || ix + x >= img.width || iy + y >= img.height) continue;  // 0 is see-through
+                            uint8_t* q = &img.rgb[(size_t(iy + y) * img.width + ix + x) * 3];
+                            q[0] = pal[i].r, q[1] = pal[i].g, q[2] = pal[i].b;
+                        }
+                };
+                const int w = std::min(fr.width, 150);
+                if (kind == "uniques" && finish != Finish::None) {
+                    // The base as Fallout 2 draws it, under the unique in its finish.
+                    icon(x0 + 8, y0 + 8, finishRemap(Finish::None, pal));
+                    icon(x0 + 8, y0 + 16 + fr.height, finishRemap(finish, pal));
+                } else {
+                    icon(x0 + 8, y0 + 8, finishRemap(finish, pal));
+                }
+                textX = x0 + 8 + w + 8;
             }
         }
         int y = y0 + 8;
@@ -102,8 +119,9 @@ int main(int argc, char** argv) {
         while (title.size() > 4 && textX + font.textWidth(title) > x0 + cardW - 8) title = title.substr(0, title.size() - 4) + "...";
         font.draw(img, textX, y, title, kColour[int(it.quality)]);
         y += font.height + 4;
-        const std::string sub = std::string(qualityName(it.quality)) + " " + slotName(it.slot) + ": " + it.base + ", level " +
-                                std::to_string(it.itemLevel);
+        std::string sub = std::string(qualityName(it.quality)) + " " + slotName(it.slot) + ": " + it.base + ", level " +
+                          std::to_string(it.itemLevel);
+        if (finishFor(it) != Finish::None) sub += ", " + std::string(finishName(finishFor(it)));
         std::string clipped = sub;
         while (clipped.size() > 4 && textX + font.textWidth(clipped) > x0 + cardW - 8) clipped = clipped.substr(0, clipped.size() - 4) + "...";
         font.draw(img, textX, y, clipped, {150, 150, 150});

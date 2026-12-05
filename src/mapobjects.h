@@ -51,6 +51,9 @@ struct MapObject {
     int32_t lightRadius = 0;
     int32_t lightIntensity = 0;
     int32_t sid = -1;  // script id, or -1
+    // Not from the map file: a 256-entry palette remap the renderer draws the object's art through (a unique's
+    // finish, itemlook.h), or none. The caller keeps it alive while drawing.
+    const uint8_t* remap = nullptr;
     int32_t scriptIndex = 0;
 
     // Critters

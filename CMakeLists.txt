@@ -34,6 +34,7 @@ add_library(canaveral_core STATIC
     src/worldmap.cpp
     src/character.cpp
     src/balance.cpp
+    src/itemlook.cpp
     src/loot.cpp
     src/lootdata.cpp
     src/elites.cpp

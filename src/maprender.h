@@ -73,6 +73,7 @@ public:
     const std::vector<int32_t>& missingFids() const { return missingFids_; }
     // How many critters' animations had no art and were drawn standing instead, after the last render.
     int animationFallbacks() const { return fallbacks_; }
+    const std::array<Rgb, 256>& palette() const { return palette_; }
 
 private:
     struct Sprite {
@@ -81,6 +82,7 @@ private:
         bool egg = false;  // drawn through the egg mask
         int light = 65536;  // 0..65536
         bool floor = false;  // lit per pixel from the hex under it
+        const uint8_t* remap = nullptr;  // the object's colour remap (MapObject::remap)
     };
     const Frm* tileArt(int id);
     const Frm* load(DatArchive* dat, const std::string& path);
