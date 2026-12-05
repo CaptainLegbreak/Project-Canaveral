@@ -32,6 +32,8 @@ add_library(canaveral_core STATIC
     src/aipackets.cpp
     src/font.cpp
     src/script.cpp
+    src/scriptvm.cpp
+    src/dialogue.cpp
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)
@@ -111,3 +113,6 @@ target_link_libraries(fight_preview canaveral_core)
 # Reads every compiled script in an install: script_check <Fallout folder> [SCRIPT name]
 add_executable(script_check tests/script_check.cpp)
 target_link_libraries(script_check canaveral_core)
+# Plays a conversation from the game's own script: dialogue_play <Fallout folder> <SCRIPT|all> [choices] [Intelligence]
+add_executable(dialogue_play tests/dialogue_play.cpp)
+target_link_libraries(dialogue_play canaveral_core)
