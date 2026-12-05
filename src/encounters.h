@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <random>
 #include <string>
@@ -70,6 +71,24 @@ struct SpawnedCritter {
     int wieldedPid = -1;
 };
 
+// What a condition reads: the player's level and the game's global variables.
+struct EncounterContext {
+    int playerLevel = 1;
+    std::function<int(int)> global;  // empty: every global is 0
+};
+
+// Fallout's If(...) conditions, joined by And: If(Player(Level) > 4), If(Global(1) > 1), If(Rand(10%)).
+// An empty condition holds; one it can't read holds too (the line comes, as most do).
+bool conditionHolds(const std::string& condition, const EncounterContext& ctx, std::mt19937& rng);
+
+// data\maps.txt: the map file (without .MAP) for a map's lookup name ("Desert Encounter 1" -> "desert1").
+std::string mapFileFor(const std::string& mapsTxt, const std::string& lookupName);
+
+// Where a group stands around the player: hexes `distance` away for "surrounding", else bunched `spacing` apart
+// in one direction (wedge, lines, cone, huddle). `open` says which hexes can be stood on; taken hexes aren't reused.
+std::vector<int> placeGroup(const EncounterGroup& g, int count, int playerTile, int distance,
+                            const std::function<bool(int)>& open, std::mt19937& rng);
+
 class EncounterLibrary {
 public:
     bool parse(const std::string& text);
@@ -93,13 +112,15 @@ public:
                 total += c.ratio;
             }
         }
+        // Only critters count toward the group's size: a line may also leave an item or scenery (a Xander root).
         int living = 0;
-        for (const SpawnedCritter& s : out) living += !s.dead;
-        for (; living < count && total > 0; ++living) {
+        for (const SpawnedCritter& s : out) living += !s.dead && (uint32_t(s.pid) >> 24) == 1;
+        for (int guard = 0; living < count && total > 0 && guard < 4 * count + 8; ++guard) {
             int r = std::uniform_int_distribution<int>(1, total)(rng);
             for (const EncounterCritter* c : byRatio)
                 if ((r -= c->ratio) <= 0) {
                     out.push_back(spawn(*c, rng));
+                    living += (uint32_t(c->pid) >> 24) == 1;
                     break;
                 }
         }

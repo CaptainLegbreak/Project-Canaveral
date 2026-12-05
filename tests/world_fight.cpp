@@ -4,8 +4,12 @@
 // Drawn five times a second around the player with the critters' own animations; frames checked for missing art.
 // Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak|walk] [ambient light]
 //        [hostile: the map's people are raiders too] [radius: only the critters within this many hexes of the player]
+// <MAP> may be "enc:<encounter table>" (Fallout 2, e.g. enc:DstN): the world map's table is rolled for a level-4
+// player, one of its maps is loaded and the encounter's groups stand around the player instead of the map's critters.
 // "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
+#include "../src/dialogue.h"
+#include "../src/encounters.h"
 #include "../src/font.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
@@ -36,10 +40,51 @@ int main(int argc, char** argv) {
     const bool peopleHostile = argc > 8 && std::string(argv[8]) == "hostile";
     const int radius = argc > 9 ? std::atoi(argv[9]) : 0;
     std::vector<uint8_t> b;
+    // A random encounter: roll the table, pick its map.
+    std::string mapName = argv[2];
+    EncounterLibrary encounters;
+    const EncounterEntry* rolled = nullptr;
+    EncounterContext ectx;
+    ectx.playerLevel = 4;
+    std::vector<int> globals;
+    std::mt19937 erng(11);
+    if (mapName.compare(0, 4, "enc:") == 0) {
+        if (master->read("DATA\\VAULT13.GAM", &b))
+            for (const auto& [name, value] : parseGameVariables(std::string(b.begin(), b.end()))) globals.push_back(value);
+        ectx.global = [&globals](int n) { return n >= 0 && n < int(globals.size()) ? globals[size_t(n)] : 0; };
+        std::string mapsTxt;
+        if (master->read("DATA\\MAPS.TXT", &b)) mapsTxt.assign(b.begin(), b.end());
+        const EncounterTable* t = nullptr;
+        if (master->read("DATA\\WORLDMAP.TXT", &b) && encounters.parse(std::string(b.begin(), b.end())))
+            t = encounters.table(mapName.substr(4));
+        if (!t || t->maps.empty()) {
+            std::printf("no encounter table %s\n", mapName.c_str() + 4);
+            return 1;
+        }
+        // Fallout rolls d100 against the entries' chances in order, skipping those whose conditions fail.
+        for (int tries = 0; tries < 20 && !rolled; ++tries) {
+            int roll = std::uniform_int_distribution<int>(1, 100)(erng);
+            for (const EncounterEntry& en : t->entries) {
+                if (!conditionHolds(en.condition, ectx, erng)) continue;
+                if ((roll -= en.chance) > 0) continue;
+                if (!en.parts.empty()) rolled = &en;
+                break;
+            }
+        }
+        const std::string lookup = t->maps[std::uniform_int_distribution<size_t>(0, t->maps.size() - 1)(erng)];
+        mapName = mapFileFor(mapsTxt, lookup);
+        for (char& ch : mapName) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+        mapName += ".MAP";
+        std::printf("%s: %s (%s)", t->name.c_str(), lookup.c_str(), mapName.c_str());
+        if (rolled)
+            for (const EncounterPart& part : rolled->parts)
+                std::printf(", %d-%d %s", part.minCount, part.maxCount, part.group.c_str());
+        std::printf("%s\n", rolled && rolled->ambush ? ", an ambush" : "");
+    }
     FalloutMap map;
     MapContents contents;
     ProtoKinds kinds(master.get());
-    if (!master->read(std::string("MAPS\\") + argv[2], &b) || !parseMapTiles(b, &map) || !parseMapContents(b, map, kinds, &contents))
+    if (!master->read("MAPS\\" + mapName, &b) || !parseMapTiles(b, &map) || !parseMapContents(b, map, kinds, &contents))
         return 1;
     const int e = map.entranceElevation;
     HexGrid g;
@@ -139,9 +184,11 @@ int main(int argc, char** argv) {
     s.setLight(&light);
     // The map's critters on this elevation, where the world has them.
     MapRenderer r(master.get(), critterDat.get());
+    r.useAliasArtFor(hero.fid & 0xFFF);
     int added = 0, artless = 0;
     for (const WorldObject& o : world.objects()) {
-        if (pidType(o.object.pid) != ObjType::Critter || o.elevation != e || o.destroyed || !o.visible || o.created) continue;
+        if (rolled || pidType(o.object.pid) != ObjType::Critter || o.elevation != e || o.destroyed || !o.visible || o.created)
+            continue;
         auto it = byPid.find(o.object.pid);
         if (it == byPid.end()) continue;
         // Critters this copy of the game has no art for (the international releases cut Fallout's children) are left
@@ -176,6 +223,61 @@ int main(int argc, char** argv) {
         c.wanderRadius = 3;
         s.add(c);
         ++added;
+    }
+    // The encounter's groups, standing around the player as the group says.
+    if (rolled) {
+        auto open = [&](int t) { return !(level.elevations[e].block[t] & kBlockMove); };
+        std::vector<int> taken;
+        for (size_t partIndex = 0; partIndex < rolled->parts.size(); ++partIndex) {
+            const EncounterPart& part = rolled->parts[partIndex];
+            const EncounterGroup* grp = encounters.group(part.group);
+            if (!grp) continue;
+            const int n = std::uniform_int_distribution<int>(part.minCount, std::max(part.minCount, part.maxCount))(erng);
+            const auto who = encounters.roll(*grp, n, erng, [&](const std::string& c) { return conditionHolds(c, ectx, erng); });
+            std::vector<SpawnedCritter> living;
+            for (const SpawnedCritter& sc : who)
+                if (!sc.dead && (uint32_t(sc.pid) >> 24) == 1) living.push_back(sc);
+            // Perception sets how far off they are first seen (Fallout's default distance).
+            const int distance = grp->distance > 0 ? grp->distance : std::max(4, hero.special[Stat::Perception] + 2);
+            auto freeHex = [&](int t) { return open(t) && std::find(taken.begin(), taken.end(), t) == taken.end(); };
+            const auto tiles = placeGroup(*grp, int(living.size()), hero.tile, distance, freeHex, erng);
+            for (size_t k = 0; k < tiles.size() && k < living.size(); ++k) {
+                taken.push_back(tiles[k]);
+                auto it = byPid.find(living[k].pid);
+                if (it == byPid.end()) continue;
+                Critter c = critterFrom(*it->second, CombatTuning{});
+                if (!r.objectArt(c.fid)) continue;
+                c.tile = tiles[k];
+                c.facing = g.direction(g.posOf(c.tile), g.posOf(hero.tile));
+                const bool person = it->second->bodyType == 0;
+                // An ambush comes for the player; groups fighting each other take sides by group.
+                // Children never fight (kill type 2), even in an ambush.
+                c.faction = it->second->killType == 2 ? f.find("Settlers")
+                            : rolled->ambush ? (person ? f.find("Raiders") : f.find("Wildlife"))
+                            : rolled->fighting ? (partIndex == 0 ? f.find("Raiders") : f.find("Wildlife"))
+                                               : f.find("Settlers");
+                if (const FalloutAiPacket* fp = packets.byNumber(it->second->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
+                c.falloutPacket = it->second->aiPacket;
+                c.packet.callsForHelp = person;
+                MapObject carried;
+                for (const auto& [pid, count] : living[k].items) {
+                    MapObject::Held h;
+                    h.quantity = count;
+                    h.object.pid = pid;
+                    carried.inventory.push_back(h);
+                }
+                const auto took = equipFromInventory(c, carried, items);
+                c.packet.usesGrenades = c.grenades > 0;
+                c.packet.usesChems = c.chems > 0;
+                if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;
+                if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
+                std::printf("  %s (%s)", c.name.c_str(), grp->name.c_str());
+                for (const std::string& t : took) std::printf(" %s;", t.c_str());
+                std::printf("\n");
+                s.add(c);
+                ++added;
+            }
+        }
     }
     // People and the player get along here.
     f.setStance(f.find("Player"), f.find("Settlers"), Stance::Friendly);
@@ -291,9 +393,9 @@ int main(int argc, char** argv) {
         suspicious += s.critters()[k].meter.state() == Awareness::Suspicious;
         alerted += s.critters()[k].meter.state() == Awareness::Alerted;
     }
-    std::printf("%s: %d of the map's critters in the fight; the Chosen One %s with %d of %d hit points%s; at the end %d "
+    std::printf("%s: %d of the %s critters in the fight; the Chosen One %s with %d of %d hit points%s; at the end %d "
                 "critters suspicious, %d alerted; %d frames, at most %d objects without art in a frame\n",
-                argv[2], added, s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
+                mapName.c_str(), added, rolled ? "encounter's" : "map's", s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
                 s.critters()[0].maxHitPoints, sneak ? (s.critters()[0].tile == goal ? ", at the far end" : ", short of the far end") : "",
                 suspicious, alerted, frames, missing);
     return 0;

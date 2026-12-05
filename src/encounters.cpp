@@ -1,8 +1,11 @@
 #include "encounters.h"
+#include "hexgrid.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <sstream>
 
 namespace canaveral {
@@ -211,6 +214,128 @@ const EncounterTable* EncounterLibrary::table(const std::string& lookupName) con
     for (const EncounterTable& t : tables_)
         if (lower(t.name) == lower(lookupName)) return &t;
     return nullptr;
+}
+
+bool conditionHolds(const std::string& condition, const EncounterContext& ctx, std::mt19937& rng) {
+    std::string l = lower(condition);
+    // "If (Rand(10%))" is written with a space too.
+    for (size_t sp; (sp = l.find("if (")) != std::string::npos;) l.erase(sp + 2, 1);
+    size_t at = 0;
+    while ((at = l.find("if(", at)) != std::string::npos) {
+        // The inside of this If(...), with its parentheses balanced.
+        size_t i = at + 3;
+        int depth = 1;
+        while (i < l.size() && depth > 0) {
+            if (l[i] == '(') ++depth;
+            if (l[i] == ')') --depth;
+            ++i;
+        }
+        const std::string in = trim(l.substr(at + 3, i - at - 4));
+        at = i;
+        const size_t open = in.find('('), close = in.find(')');
+        if (open == std::string::npos || close == std::string::npos) continue;
+        const std::string name = trim(in.substr(0, open)), arg = trim(in.substr(open + 1, close - open - 1));
+        if (name == "rand") {
+            if (std::uniform_int_distribution<int>(1, 100)(rng) > std::atoi(arg.c_str())) return false;
+            continue;
+        }
+        int value = 0;
+        if (name == "player" && arg == "level") value = ctx.playerLevel;
+        else if (name == "global") value = ctx.global ? ctx.global(std::atoi(arg.c_str())) : 0;
+        else continue;
+        std::string rest = trim(in.substr(close + 1));
+        std::string op;
+        while (!rest.empty() && std::strchr("<>=!", rest[0])) {
+            op += rest[0];
+            rest.erase(0, 1);
+        }
+        const int n = std::atoi(trim(rest).c_str());
+        bool ok = true;
+        if (op == "<") ok = value < n;
+        else if (op == ">") ok = value > n;
+        else if (op == "==" || op == "=") ok = value == n;
+        else if (op == "!=") ok = value != n;
+        else if (op == "<=") ok = value <= n;
+        else if (op == ">=") ok = value >= n;
+        if (!ok) return false;
+    }
+    return true;
+}
+
+std::string mapFileFor(const std::string& mapsTxt, const std::string& lookupName) {
+    std::istringstream in(mapsTxt);
+    std::string raw;
+    bool match = false;
+    while (std::getline(in, raw)) {
+        const size_t semi = raw.find(';');
+        const std::string line = trim(semi == std::string::npos ? raw : raw.substr(0, semi));
+        if (line.empty()) continue;
+        if (line[0] == '[') {
+            match = false;
+            continue;
+        }
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string key = lower(trim(line.substr(0, eq))), value = trim(line.substr(eq + 1));
+        if (key == "lookup_name") match = lower(value) == lower(lookupName);
+        else if (key == "map_name" && match) return value;
+    }
+    return "";
+}
+
+std::vector<int> placeGroup(const EncounterGroup& grp, int count, int playerTile, int distance,
+                            const std::function<bool(int)>& open, std::mt19937& rng) {
+    HexGrid g;
+    std::vector<int> out;
+    if (count <= 0 || !g.validTile(playerTile)) return out;
+    const HexPos me = g.posOf(playerTile);
+    auto free = [&](int t) {
+        return g.validTile(t) && t != playerTile && open(t) && std::find(out.begin(), out.end(), t) == out.end();
+    };
+    // The nearest free hex to a wanted one (searching outward a few rings).
+    auto nearestFree = [&](HexPos want) {
+        for (int r = 0; r <= 6; ++r)
+            for (int dy = -r; dy <= r; ++dy)
+                for (int dx = -r; dx <= r; ++dx) {
+                    const HexPos p{want.x + dx, want.y + dy};
+                    if (g.contains(p) && g.distance(p, want) == r && free(g.tileOf(p))) return g.tileOf(p);
+                }
+        return -1;
+    };
+    const int spacing = std::max(1, grp.spacing);
+    if (grp.position == "surrounding") {
+        // Around the player at the distance, the first at a random direction and the rest turned evenly from it.
+        const int start = std::uniform_int_distribution<int>(0, kHexDirCount - 1)(rng);
+        for (int k = 0; k < count; ++k) {
+            const int turn = start * 60 + k * 360 / count;
+            const double a = turn * 3.14159265358979 / 180.0;
+            // Screen offsets of a hex step, scaled to the distance, then back to the nearest hex.
+            const ScreenPos c = g.centerOnScreen(me);
+            const ScreenPos want{c.x + int(std::cos(a) * 32 * distance), c.y + int(std::sin(a) * 16 * distance)};
+            const HexPos p = g.fromScreen(want);
+            const int t = g.contains(p) ? nearestFree(p) : -1;
+            if (t >= 0) out.push_back(t);
+        }
+        return out;
+    }
+    // Bunched: a leader `distance` away in a random direction, the rest behind and beside it `spacing` apart.
+    const HexDir dir = static_cast<HexDir>(std::uniform_int_distribution<int>(0, kHexDirCount - 1)(rng));
+    const HexPos lead = g.step(me, dir, distance);
+    if (!g.contains(lead)) return out;
+    const HexDir back = static_cast<HexDir>((int(dir)) % kHexDirCount);
+    const HexDir left = static_cast<HexDir>((int(dir) + 2) % kHexDirCount);
+    const HexDir right = static_cast<HexDir>((int(dir) + 4) % kHexDirCount);
+    for (int k = 0; k < count; ++k) {
+        HexPos p = lead;
+        if (k > 0) {
+            const int row = (k + 1) / 2;
+            p = g.step(p, back, row * spacing);
+            p = g.step(p, k % 2 ? left : right, row * spacing);
+        }
+        const int t = g.contains(p) ? nearestFree(p) : -1;
+        if (t >= 0) out.push_back(t);
+    }
+    return out;
 }
 
 SpawnedCritter EncounterLibrary::spawn(const EncounterCritter& c, std::mt19937& rng) {

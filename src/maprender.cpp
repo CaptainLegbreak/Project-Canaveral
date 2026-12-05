@@ -97,7 +97,8 @@ const Frm* MapRenderer::objectArt(int32_t fid) {
             if (!code.empty() && !failed_.count(base + code + ".FRM"))
                 if (const Frm* f = load(critters_, base + code + ".FRM")) return f;
             const int alias = critterAlias(lists_[type][index]);
-            if (!code.empty() && alias >= 0 && alias != index && alias < int(lists_[type].size())) {
+            if (!code.empty() && alias >= 0 && alias != index && alias < int(lists_[type].size()) &&
+                std::find(aliased_.begin(), aliased_.end(), index) != aliased_.end()) {
                 const std::string other = "ART\\CRITTERS\\" + upper(critterBase(lists_[type][alias])) + code + ".FRM";
                 if (!failed_.count(other))
                     if (const Frm* f = load(critters_, other)) return f;

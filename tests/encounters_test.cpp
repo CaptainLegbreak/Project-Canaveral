@@ -1,5 +1,6 @@
 // Fallout 2's encounter groups and tables, read from a hand-written worldmap.txt in the same format.
 #include "../src/encounters.h"
+#include "../src/hexgrid.h"
 
 #include <cstdio>
 
@@ -22,6 +23,7 @@ type_00=Ratio:35%, pid:16777252, Item:8{Wielded}, Item:40, Script:255
 type_01=Ratio:65%, pid:16777249, Item:(2-5)7(wielded), Script:255
 type_02=Dead, pid:16777220, Item:40, Script:256
 type_03=pid:16777300, Item:(0-10)41, If(Player(Level) > 3)  ; the leader
+type_04=pid:271, Distance:10                                  ; an item left lying, not a raider
 team_num=45
 position=Surrounding, Spacing:5, Distance:Player(Perception)
 
@@ -44,7 +46,7 @@ int main() {
     CHECK(lib.parse(kText));
     CHECK(lib.groupCount() == 2);
     const EncounterGroup* r = lib.group("raiders");
-    CHECK(r && r->critters.size() == 4 && r->team == 45 && r->position == "surrounding" && r->spacing == 5 &&
+    CHECK(r && r->critters.size() == 5 && r->team == 45 && r->position == "surrounding" && r->spacing == 5 &&
           r->distance == -1);
     if (r) {
         CHECK(r->critters[0].ratio == 35 && r->critters[0].pid == 16777252 && r->critters[0].items.size() == 2 &&
@@ -58,7 +60,7 @@ int main() {
         auto all = lib.roll(*r, 5, rng, [](const std::string&) { return true; });
         int living = 0, dead = 0, leaders = 0;
         for (const SpawnedCritter& s : all) {
-            living += !s.dead;
+            living += !s.dead && s.pid != 271;
             dead += s.dead;
             leaders += s.pid == 16777300;
             if (s.pid == 16777249) CHECK(s.wieldedPid == 7 && s.items[0].second >= 2 && s.items[0].second <= 5);
@@ -69,7 +71,7 @@ int main() {
         int lowLeaders = 0, lowLiving = 0;
         for (const SpawnedCritter& s : low) {
             lowLeaders += s.pid == 16777300;
-            lowLiving += !s.dead;
+            lowLiving += !s.dead && s.pid != 271;
         }
         CHECK(lowLeaders == 0 && lowLiving == 3);
     }
@@ -87,6 +89,49 @@ int main() {
         CHECK(t->entries[3].ambush && !t->entries[3].fighting && t->entries[3].parts.size() == 2);
         CHECK(!t->entries[4].ambush && t->entries[4].fighting && t->entries[4].parts.size() == 2 &&
               t->entries[4].parts[1].minCount == 3 && t->entries[4].parts[1].group == "Raiders");
+    }
+    // Conditions.
+    {
+        std::mt19937 rng(3);
+        EncounterContext ctx;
+        ctx.playerLevel = 5;
+        ctx.global = [](int n) { return n == 1 ? 2 : n == 0 ? -600 : 0; };
+        CHECK(conditionHolds("", ctx, rng));
+        CHECK(conditionHolds("If(Player(Level) > 4)", ctx, rng));
+        CHECK(!conditionHolds("If(Player(Level) < 4)", ctx, rng));
+        CHECK(conditionHolds("If(Global(1) > 1) And If(Player(Level) < 7)", ctx, rng));
+        CHECK(!conditionHolds("If(Global(1) > 1) And If(Player(Level) > 6) And If(Player(Level) < 13)", ctx, rng));
+        CHECK(conditionHolds("If(Global(0) < -500)", ctx, rng));
+        CHECK(!conditionHolds("If (Global(1) < 0)", ctx, rng));
+        CHECK(conditionHolds("If(Global(386) == 0)", ctx, rng) && !conditionHolds("If(Global(386) == 1)", ctx, rng));
+        int heads = 0;
+        for (int k = 0; k < 1000; ++k) heads += conditionHolds("If(Rand(10%))", ctx, rng);
+        CHECK(heads > 50 && heads < 150);
+    }
+    // maps.txt.
+    CHECK(mapFileFor("[Map 000]\nlookup_name=Desert Encounter 1\nmap_name=desert1  ; x\n[Map 001]\n"
+                     "lookup_name=Desert Encounter 10\nmap_name=desrt10\n",
+                     "desert encounter 10") == "desrt10");
+    // Placing: five raiders surround a player in the open, none on him or on each other, about 6 hexes out.
+    {
+        HexGrid g;
+        EncounterGroup grp;
+        grp.position = "surrounding";
+        std::mt19937 rng(5);
+        const int me = g.tileOf({100, 100});
+        auto tiles = placeGroup(grp, 5, me, 6, [](int) { return true; }, rng);
+        CHECK(tiles.size() == 5);
+        for (size_t i = 0; i < tiles.size(); ++i) {
+            const int d = g.distance(g.posOf(tiles[i]), g.posOf(me));
+            CHECK(d >= 4 && d <= 8);
+            for (size_t j = 0; j < i; ++j) CHECK(tiles[i] != tiles[j]);
+        }
+        grp.position = "wedge";
+        grp.spacing = 2;
+        tiles = placeGroup(grp, 4, me, 5, [](int) { return true; }, rng);
+        CHECK(tiles.size() == 4 && g.distance(g.posOf(tiles[0]), g.posOf(me)) == 5);
+        // Nowhere to stand: nobody placed.
+        CHECK(placeGroup(grp, 3, me, 5, [](int) { return false; }, rng).empty());
     }
     if (failures) return 1;
     std::printf("encounters: ok\n");
