@@ -65,4 +65,35 @@ struct RgbaImage {
 RgbaImage composeTacticsFrame(const TacticsCollection& c, int frame, int dir,
                               const std::array<const std::vector<Rgba>*, 4>& palettes = {});
 
+// Draws one <zar> image with a palette into `out` at the image's point (opaque runs replace, alpha runs blend).
+void drawZar(RgbaImage& out, const ZarImage& img, const std::vector<Rgba>& palette);
+
+// A Tactics map tile (.til in tiles_0.bos): a box in the world (x across, y up, z deep, in Tactics' units), the art
+// drawn for it (one frame, or several for an animated tile), what it is (wall, floor, object, stairs, roof) and
+// whether it can be seen through. Its art sits on screen relative to worldToScreen of the box's corner.
+enum class TacticsTileType { Wall, Floor, Object, Stairs, Roof, Unknown };
+struct TacticsTile {
+    std::string name;
+    int sizeX = 0, sizeY = 0, sizeZ = 0;
+    int offsetX = 0, offsetY = 0;  // where the art starts relative to the box's corner on screen
+    TacticsTileType type = TacticsTileType::Unknown;
+    int material = 0;
+    bool seeThrough = false, invisible = false;
+    struct Frame {
+        ZarImage image;
+        int x = 0, y = 0;
+    };
+    std::vector<Frame> frames;
+    std::vector<Rgba> palette;
+};
+bool parseTacticsTile(const std::vector<uint8_t>& data, const std::string& name, TacticsTile* out,
+                      std::string* error = nullptr);
+// A tile's frame as an image whose left/top are its place relative to worldToScreen(the box's corner).
+RgbaImage drawTacticsTile(const TacticsTile& t, int frame = 0);
+// Tactics' projection: 6 pixels across and 3 down per unit of x, the opposite across for z, 7 up per unit of height.
+inline void tacticsWorldToScreen(int x, int y, int z, int* sx, int* sy) {
+    *sx = 6 * (x - z);
+    *sy = 3 * (x + z) - 7 * y;
+}
+
 }  // namespace canaveral

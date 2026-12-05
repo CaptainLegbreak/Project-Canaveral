@@ -4,6 +4,7 @@
 #include "tactics.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <zlib.h>
 
@@ -216,6 +217,56 @@ bool parseTacticsSprite(const std::vector<uint8_t>& data, TacticsSprite* out, st
     return true;
 }
 
+void drawZar(RgbaImage& out, const ZarImage& img, const std::vector<Rgba>& pal) {
+    auto colourAt = [&](uint8_t i) { return i < pal.size() ? pal[i] : Rgba{}; };
+    const Rgba def = colourAt(img.defaultIndex);
+    size_t p = 0;
+    int pixel = 0;
+    const int total = img.width * img.height;
+    // Opaque runs replace what's under them; runs with alpha blend over it (FreeFT's rules).
+    enum Mode { Replace, BlendIfCovered, Blend };
+    auto put = [&](int idx, Rgba col, Mode mode) {
+        const int x = img.pointX + idx % img.width, y = img.pointY + idx / img.width;
+        if (x < 0 || y < 0 || x >= out.width || y >= out.height) return;
+        Rgba& d = out.pixels[size_t(y) * out.width + x];
+        if (mode == Replace) d = col;
+        else if (mode == Blend || d.a) d = blend(d, col);
+        else d = col;
+    };
+    while (p < img.runs.size() && pixel < total) {
+        const uint8_t cmd = img.runs[p++];
+        const int n = cmd >> 2;
+        switch (cmd & 3) {
+            case 0: break;
+            case 1:
+                for (int i = 0; i < n; ++i) {
+                    Rgba col = colourAt(img.runs[p + size_t(i)]);
+                    col.a = 255;
+                    put(pixel + i, col, Replace);
+                }
+                p += size_t(n);
+                break;
+            case 2:
+                for (int i = 0; i < n; ++i) {
+                    Rgba col = colourAt(img.runs[p + size_t(i) * 2]);
+                    col.a = img.runs[p + size_t(i) * 2 + 1];
+                    put(pixel + i, col, BlendIfCovered);
+                }
+                p += size_t(n) * 2;
+                break;
+            case 3:
+                for (int i = 0; i < n; ++i) {
+                    Rgba col = def;
+                    col.a = img.runs[p + size_t(i)];
+                    put(pixel + i, col, Blend);
+                }
+                p += size_t(n);
+                break;
+        }
+        pixel += n;
+    }
+}
+
 RgbaImage composeTacticsFrame(const TacticsCollection& c, int frame, int dir,
                               const std::array<const std::vector<Rgba>*, 4>& palettes) {
     RgbaImage out;
@@ -230,54 +281,69 @@ RgbaImage composeTacticsFrame(const TacticsCollection& c, int frame, int dir,
         if (img.empty()) continue;
         const std::vector<Rgba>& pal = palettes[size_t(l)] ? *palettes[size_t(l)] : c.palettes[size_t(l)];
         if (pal.empty()) continue;
-        auto colourAt = [&](uint8_t i) { return i < pal.size() ? pal[i] : Rgba{}; };
-        const Rgba def = colourAt(img.defaultIndex);
-        size_t p = 0;
-        int pixel = 0;
-        const int total = img.width * img.height;
-        // Opaque runs replace what's under them; runs with alpha blend over it (FreeFT's rules).
-        enum Mode { Replace, BlendIfCovered, Blend };
-        auto put = [&](int idx, Rgba col, Mode mode) {
-            const int x = img.pointX + idx % img.width, y = img.pointY + idx / img.width;
-            if (x < 0 || y < 0 || x >= out.width || y >= out.height) return;
-            Rgba& d = out.pixels[size_t(y) * out.width + x];
-            if (mode == Replace) d = col;
-            else if (mode == Blend || d.a) d = blend(d, col);
-            else d = col;
-        };
-        while (p < img.runs.size() && pixel < total) {
-            const uint8_t cmd = img.runs[p++];
-            const int n = cmd >> 2;
-            switch (cmd & 3) {
-                case 0: break;
-                case 1:
-                    for (int i = 0; i < n; ++i) {
-                        Rgba col = colourAt(img.runs[p + size_t(i)]);
-                        col.a = 255;
-                        put(pixel + i, col, Replace);
-                    }
-                    p += size_t(n);
-                    break;
-                case 2:
-                    for (int i = 0; i < n; ++i) {
-                        Rgba col = colourAt(img.runs[p + size_t(i) * 2]);
-                        col.a = img.runs[p + size_t(i) * 2 + 1];
-                        put(pixel + i, col, BlendIfCovered);
-                    }
-                    p += size_t(n) * 2;
-                    break;
-                case 3:
-                    for (int i = 0; i < n; ++i) {
-                        Rgba col = def;
-                        col.a = img.runs[p + size_t(i)];
-                        put(pixel + i, col, Blend);
-                    }
-                    p += size_t(n);
-                    break;
-            }
-            pixel += n;
-        }
+        drawZar(out, img, pal);
     }
+    return out;
+}
+
+bool parseTacticsTile(const std::vector<uint8_t>& data, const std::string& name, TacticsTile* out, std::string* error) {
+    Reader r{data.data(), data.size()};
+    TacticsTile t;
+    t.name = name;
+    if (!r.signature("<tile>\0", 7)) return fail(error, "missing <tile>");
+    const int16_t version = r.i16();  // "10" (then a zero), "9", "7", "6"...
+    if (version == 0x3031) r.u8();
+    t.sizeZ = r.u8();
+    t.sizeY = r.u8();
+    t.sizeX = r.u8();
+    const int32_t posX = r.i32(), posY = r.i32();
+    r.i32(), r.i32();  // width, height
+    const uint8_t type = r.u8();
+    t.material = r.u8();
+    const uint8_t flags = r.u8();
+    t.type = type < uint8_t(TacticsTileType::Unknown) ? TacticsTileType(type) : TacticsTileType::Unknown;
+    t.seeThrough = (flags & 8) != 0;
+    std::string lower = name;  // archive names come lower-cased
+    for (char& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
+    t.invisible = lower.find("invisible tile") != std::string::npos;
+    if (t.invisible) t.seeThrough = true;
+    const int unknown = version == '9' ? 0 : version == '7' ? 2 : version == '6' ? 3 : 1;
+    r.need(size_t(unknown));
+    r.p += r.ok ? size_t(unknown) : 0;
+    if (!r.signature("<tiledata>\0" "1\0", 12)) return fail(error, "missing <tiledata>");
+    r.u8();
+    const int32_t count = r.i32();
+    if (count <= 0 || count > 4096) return fail(error, "bad frame count");
+    for (int i = 0; i < count && r.ok; ++i) {
+        TacticsTile::Frame f;
+        if (!readZar(r, &f.image, error)) return false;
+        f.x = r.i32();
+        f.y = r.i32();
+        t.frames.push_back(std::move(f));
+    }
+    const int32_t n = r.i32();
+    if (!r.ok || n < 0 || n > 256 || !r.need(size_t(n) * 4)) return fail(error, "bad tile palette");
+    for (int i = 0; i < n; ++i) t.palette.push_back(colour(r.d + r.p + size_t(i) * 4));
+    r.p += size_t(n) * 4;
+    // The art's place relative to the box's corner on screen (FreeFT: offset minus worldToScreen(size x, 0, size z)).
+    int sx = 0, sy = 0;
+    tacticsWorldToScreen(t.sizeX, 0, t.sizeZ, &sx, &sy);
+    t.offsetX = posX - sx;
+    t.offsetY = posY - sy;
+    *out = std::move(t);
+    return true;
+}
+
+RgbaImage drawTacticsTile(const TacticsTile& t, int frame) {
+    RgbaImage out;
+    if (t.frames.empty()) return out;
+    const TacticsTile::Frame& f = t.frames[size_t(frame) % t.frames.size()];
+    out.width = f.image.width;
+    out.height = f.image.height;
+    out.left = f.x - t.offsetX;
+    out.top = f.y - t.offsetY;
+    out.pixels.assign(size_t(out.width) * out.height, Rgba{});
+    drawZar(out, f.image, t.palette);
     return out;
 }
 

@@ -48,6 +48,7 @@ Engine code that Iblis Engine doesn't have, kept in one module that builds and t
 | `tests/walk_preview` | Walks a critter around a hexagon on a map, checks every frame (sprite present, within a hex, no jumps), writes the frames | Developer tool |
 | `src/ziparchive.*` | Reads Tactics' .bos archives (zip: stored and deflated entries) | Done |
 | `src/tactics.*` | Tactics sprites, adapted from FreeFT (NOTICE-FREEFT.txt): sequences, collections, the four layered palettes (base, skin, hair, clothing) and <zar> images, composed per frame and direction with swappable layer palettes for recolouring | Done: all 826 sprites in Tactics' sprite archives read and every frame (over 230,000) composes |
+| `src/tactics.*` (tiles), `tests/tactics_tiles` | Tactics map tiles (.til, adapted from FreeFT): each tile's box in the world (across, up, deep), its kind (wall, floor, object, stairs, roof), whether it can be seen through, its frames and palette, drawn where Tactics puts it relative to the box's corner (6 pixels across and 3 down per unit, 7 up per unit of height). The boxes are what the cutaway (occluders) works on, next | All 29,957 tiles in tiles_0.bos read: 10,084 floors, 9,410 walls, 8,999 objects, 742 roofs, 340 stairs, 382 others; 2,363 see-through, 154 animated |
 | `tests/tactics_check` | Reads every sprite in a .bos and draws one sequence in all directions | Developer tool |
 | `src/level.*` | A map as level data: blocking per hex (walk, sight, shots), exits, entrance, object lists, and the axial collision grid | Done: all 227 maps convert, and the walkable area from each entrance is identical on Fallout's hexes and the axial grid (`tests/level_check`) |
 | `src/lighting.*` | Fallout's light levels: ambient, plus lamps and fires fading per hex out to their radius, stopped by walls; used by the renderer (objects, floors per pixel, roofs at ambient) | Done; tested; Junktown at night draws with its 18 lights |
@@ -93,7 +94,7 @@ Engine code that Iblis Engine doesn't have, kept in one module that builds and t
 1. **Fallout hex grid** (done).
 2. **Fallout data readers:** DAT archives and FRM sprites and the palette (done); MAP tiles, scripts and
    objects (done); the rest of the PRO prototypes as the systems need them.
-3. **FreeFT pieces:** the Tactics sprite reader (done) and the occluder (cutaway) system (next).
+3. **FreeFT pieces:** the Tactics sprite reader and tile reader (done), Tactics maps (the mission files placing the tiles, next) and the occluder (cutaway) system on them.
 4. **Technical test** (done): the Vault Dweller walks a hexagon in all six directions on Arroyo and Junktown, every
    frame checked.
 5. **Into the engine:** the hex grid and Fallout's projection replace Diablo II's in the renderer and pathing; the

@@ -73,6 +73,9 @@ target_link_libraries(walk_preview canaveral_core)
 # Reads every Tactics sprite in a .bos archive and draws one: tactics_check <file.bos> [sprite path] [out.ppm]
 add_executable(tactics_check tests/tactics_check.cpp)
 target_link_libraries(tactics_check canaveral_core)
+# Reads every Tactics map tile: tactics_tiles <tiles_0.bos> [word out.ppm count]
+add_executable(tactics_tiles tests/tactics_tiles.cpp)
+target_link_libraries(tactics_tiles canaveral_core)
 add_executable(roofs_test tests/roofs_test.cpp)
 target_link_libraries(roofs_test canaveral_core)
 add_test(NAME roofs COMMAND roofs_test)
