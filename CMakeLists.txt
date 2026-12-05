@@ -31,6 +31,7 @@ add_library(canaveral_core STATIC
     src/perks.cpp
     src/aipackets.cpp
     src/font.cpp
+    src/script.cpp
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)
@@ -107,3 +108,6 @@ target_link_libraries(item_check canaveral_core)
 # Draws a simulated fight on a map with the critters' art: fight_preview <Fallout folder> <MAP> <out dir> <enemy> [seed] [ambient]
 add_executable(fight_preview tests/fight_preview.cpp)
 target_link_libraries(fight_preview canaveral_core)
+# Reads every compiled script in an install: script_check <Fallout folder> [SCRIPT name]
+add_executable(script_check tests/script_check.cpp)
+target_link_libraries(script_check canaveral_core)
