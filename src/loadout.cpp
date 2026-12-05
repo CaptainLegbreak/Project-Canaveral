@@ -108,7 +108,8 @@ Critter critterFrom(const CritterProto& p, const CombatTuning& tuning) {
     c.weapon.maxDamage = std::max(2, 1 + p.meleeDamage);
     c.weapon.damageType = p.damageType;
     c.weapon.secondsPerAttack = 3 * kSecondsPerActionPoint;
-    c.skillBonus = p.skills[int(Skill::Unarmed)];
+    // Its training in every skill: a turret's Big Guns counts when it fires its minigun, not its Unarmed.
+    for (int k = 0; k < kSkillCount; ++k) c.training[size_t(k)] = p.skills[size_t(k)];
     // Animals and robots don't use stimpaks or call out; people do (their packets refine this).
     c.packet.callsForHelp = p.bodyType == 0;
     return c;

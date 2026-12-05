@@ -4,6 +4,7 @@
 // over, and a balancing tool: run a fight many times and read the log.
 #pragma once
 
+#include <array>
 #include <map>
 #include <random>
 #include <string>
@@ -49,6 +50,8 @@ struct Critter {
     int experience = 0;        // what killing it is worth
     int experienceEarned = 0;  // from its own kills
     int skillBonus = 0;  // training on top of SPECIAL (Fallout's critter prototypes carry their skill levels)
+    // A prototype's training in each skill, on top of SPECIAL's starting values; the weapon in hand picks which.
+    std::array<int, kSkillCount> training{};
     AiPacket packet;
     int falloutPacket = -1;  // its Fallout AI packet's number, for its shouted lines
     Modifiers mods;         // its traits and perks (perks.h)

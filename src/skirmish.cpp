@@ -186,7 +186,8 @@ void Skirmish::attack(int i, int t) {
     Critter& o = critters_[t];
     HexGrid g;
     AttackInput a;
-    a.skill = baseSkill(me.weapon.skill, me.special) + me.skillBonus + me.mods.allSkills;
+    a.skill = baseSkill(me.weapon.skill, me.special) + me.skillBonus + me.training[size_t(me.weapon.skill)] +
+              me.mods.allSkills;
     a.strengthShortfall = me.weapon.minStrength - me.special[Stat::Strength];
     a.ranged = me.weapon.ranged;
     a.perception = me.special[Stat::Perception] + me.mods.perceptionForRange;
