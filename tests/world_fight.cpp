@@ -146,8 +146,8 @@ int main(int argc, char** argv) {
         // Ends three seconds after the last side falls, the hero does, or nobody is fighting any more.
         bool fighting = false;
         for (const Critter& c : s.critters())
-            fighting |= c.alive() && !c.escaped() && c.meter.state() == Awareness::Alerted && c.target >= 0 &&
-                        s.critters()[size_t(c.target)].alive();
+            fighting |= c.fighting() && c.meter.state() == Awareness::Alerted && c.target >= 0 &&
+                        s.critters()[size_t(c.target)].fighting();
         const bool arrived = sneak && s.critters()[0].tile == goal;
         if (s.sidesStanding() <= 1 || !s.critters()[0].alive() || arrived || (!fighting && !sneak && tick > 25 * 5))
             quiet += Skirmish::kTick;

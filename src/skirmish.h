@@ -82,6 +82,8 @@ struct Critter {
     int wanderRadius = 6;
     bool alive() const { return hitPoints > 0; }
     bool escaped() const { return tile < 0; }  // fled out of the fight
+    bool beaten = false;  // knocked down in a fight to the knockout: out of it, but alive
+    bool fighting() const { return alive() && !escaped() && !beaten; }
 };
 
 struct SkirmishEvent {
@@ -97,6 +99,9 @@ public:
 
     Skirmish(const LevelElevation& level, Factions factions, unsigned seed = 1);
     void setLight(const LightMap* light) { light_ = light; }
+    // A fight to the knockout (Fallout's duels, brawls): a blow that would kill leaves the loser on 1 hit point,
+    // beaten and out of the fight.
+    void setNonLethal(bool on) { nonLethal_ = on; }
     // Fallout's AI packets with their combat lines: critters shout them now and then as they attack, miss and run.
     void setBarks(const AiPacketLibrary* barks) { barks_ = barks; }
     int add(const Critter& c);
@@ -128,6 +133,7 @@ private:
     Factions factions_;
     const LightMap* light_ = nullptr;
     const AiPacketLibrary* barks_ = nullptr;
+    bool nonLethal_ = false;
     void bark(const Critter& c, const MessageRange FalloutAiPacket::*which);
     std::vector<Critter> critters_;
     std::vector<float> moveTimer_;

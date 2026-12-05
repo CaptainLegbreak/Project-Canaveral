@@ -143,6 +143,9 @@ int main(int argc, char** argv) {
     f.setStance(hostile, f.find("Player"), Stance::Hostile);
     Skirmish s(level.elevations[e], f, 3);
     s.setBarks(&packets);
+    // Fights that start from a conversation are to the knockout, as Fallout's duels are; a fight to the death is the
+    // speaker's script's call (not modelled yet).
+    s.setNonLethal(true);
     Critter hero;
     hero.name = "Chosen One";
     hero.faction = f.find("Player");
@@ -207,9 +210,9 @@ int main(int argc, char** argv) {
         s.step();
         bool fighting = false;
         for (const Critter& c : s.critters())
-            fighting |= c.alive() && !c.escaped() && c.meter.state() == Awareness::Alerted && c.target >= 0 &&
-                        s.critters()[size_t(c.target)].alive();
-        if (!fighting || !s.critters()[0].alive()) quiet += Skirmish::kTick;
+            fighting |= c.fighting() && c.meter.state() == Awareness::Alerted && c.target >= 0 &&
+                        s.critters()[size_t(c.target)].fighting();
+        if (!fighting || !s.critters()[0].fighting()) quiet += Skirmish::kTick;
         else quiet = 0;
         if (quiet > 3.0f) break;
         if (tick % 5) continue;
@@ -255,7 +258,7 @@ int main(int argc, char** argv) {
     }
     for (const auto& ev : s.log()) std::printf("  %6.2f %s\n", ev.time, ev.text.c_str());
     std::printf("the Chosen One %s with %d of %d hit points; %d frames, %d objects without art\n",
-                s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
+                s.critters()[0].beaten ? "is beaten" : s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
                 s.critters()[0].maxHitPoints, frames, missing);
     return 0;
 }

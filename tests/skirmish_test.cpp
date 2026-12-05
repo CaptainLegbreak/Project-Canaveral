@@ -145,6 +145,26 @@ int main() {
     std::printf("shots in 30 s: %d, with Bonus Rate of Fire %d\n", plain, fast);
     CHECK(plain > 10 && fast > plain * 1.15);
 
+    // A fight to the knockout: nobody dies, the loser is beaten and the fight ends.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 9);
+        s.setNonLethal(true);
+        Critter a = gecko("Brawler A", g.tileOf({90, 110})), bb = gecko("Brawler B", g.tileOf({91, 110}));
+        a.faction = f.find("Raiders");
+        bb.faction = f.find("Player");
+        a.packet.fleeAtHealthPercent = bb.packet.fleeAtHealthPercent = 0;
+        s.add(a);
+        s.add(bb);
+        s.run(60.0f);
+        int beaten = 0, dead = 0;
+        for (const Critter& c : s.critters()) {
+            beaten += c.beaten;
+            dead += !c.alive();
+        }
+        CHECK(beaten == 1 && dead == 0 && s.sidesStanding() <= 1);
+    }
+
     if (failures) return 1;
     std::printf("skirmish: ok\n");
     return 0;

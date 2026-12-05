@@ -48,7 +48,7 @@ bool Skirmish::occupied(int tile, int except) const {
 int Skirmish::sidesStanding() const {
     std::vector<int> sides;
     for (const Critter& c : critters_)
-        if (c.alive() && c.tile >= 0 && std::find(sides.begin(), sides.end(), c.faction) == sides.end())
+        if (c.fighting() && std::find(sides.begin(), sides.end(), c.faction) == sides.end())
             sides.push_back(c.faction);
     // Sides that aren't hostile to anyone left don't count as still fighting.
     int fighting = 0;
@@ -76,7 +76,7 @@ void Skirmish::perceive(int i) {
         const Critter& o = critters_[j];
         TargetCandidate& c = cands[j];
         c.faction = o.faction;
-        c.hitPoints = o.alive() && o.tile >= 0 ? o.hitPoints : 0;
+        c.hitPoints = o.fighting() ? o.hitPoints : 0;
         c.maxHitPoints = o.maxHitPoints;
         if (int(j) == i || !c.hitPoints || !factions_.hostile(me.faction, o.faction)) continue;
         Target tgt{o.tile, o.sneaking, 0, moveTimer_[j] > 0};
@@ -143,6 +143,13 @@ void Skirmish::stepToward(int i, int tile, bool away) {
 void Skirmish::hurt(int victim, int attacker, int damage) {
     Critter& v = critters_[victim];
     v.hitPoints -= damage;
+    if (nonLethal_ && v.hitPoints <= 0) {
+        v.hitPoints = 1;
+        v.beaten = true;
+        animate(v, 20);  // down
+        say(v.name + " is beaten");
+        return;
+    }
     v.lastAttacker = attacker;
     v.damageTaken += damage;
     if (attacker >= 0 && factions_.provoke(critters_[attacker].faction, v.faction))
@@ -379,12 +386,12 @@ void Skirmish::step() {
         c.animationTime += kTick;
         c.stepLeft = std::max(0.0f, c.stepLeft - kTick);
         // Back to standing when a move has played out and it isn't walking on.
-        if (c.alive() && c.animation != 0 && c.animationTime > 0.8f && moveTimer_[i] <= 0) animate(c, 0);
+        if (c.fighting() && c.animation != 0 && c.animationTime > 0.8f && moveTimer_[i] <= 0) animate(c, 0);
     }
     for (size_t i = 0; i < critters_.size(); ++i)
-        if (critters_[i].alive() && !critters_[i].escaped()) perceive(int(i));
+        if (critters_[i].fighting()) perceive(int(i));
     for (size_t i = 0; i < critters_.size(); ++i)
-        if (critters_[i].alive() && !critters_[i].escaped()) act(int(i));
+        if (critters_[i].fighting()) act(int(i));
     time_ += kTick;
 }
 
