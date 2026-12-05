@@ -28,7 +28,10 @@ void Skirmish::bark(const Critter& c, const MessageRange FalloutAiPacket::*which
     std::uniform_int_distribution<int> d(1, 100);
     if (d(rng_) > 15) return;  // Fallout's usual chance of a combat line
     const std::string s = barks_->line(p->*which, rng_);
-    if (!s.empty()) say(c.name + ": \"" + s + "\"");
+    if (s.empty()) return;
+    say(c.name + ": \"" + s + "\"");
+    log_.back().speaker = int(&c - critters_.data());
+    log_.back().spoken = s;
 }
 
 static void animate(Critter& c, int animation) {

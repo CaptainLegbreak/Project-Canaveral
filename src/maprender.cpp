@@ -87,6 +87,9 @@ const Frm* MapRenderer::objectArt(int32_t fid) {
             const std::string code = critterAnimationCode(anim, weapon);
             if (!code.empty() && !failed_.count(base + code + ".FRM"))
                 if (const Frm* f = load(critters_, base + code + ".FRM")) return f;
+            // Critters without a throwing move reach out with the use-item one instead.
+            if (anim == 18)
+                if (const Frm* f = load(critters_, base + critterAnimationCode(11, 0) + ".FRM")) return f;
             ++fallbacks_;
         }
         return load(critters_, base + "AA.FRM");

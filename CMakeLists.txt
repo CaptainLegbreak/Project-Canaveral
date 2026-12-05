@@ -30,6 +30,7 @@ add_library(canaveral_core STATIC
     src/loadout.cpp
     src/perks.cpp
     src/aipackets.cpp
+    src/font.cpp
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)

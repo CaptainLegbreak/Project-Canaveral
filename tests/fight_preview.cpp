@@ -5,6 +5,7 @@
 // Usage: fight_preview <Fallout folder> <MAP> <out dir> <enemy critter name> [seed] [ambient] [open]
 // "open": start on the most open ground reachable from the entrance instead of at the entrance.
 #include "../src/dat.h"
+#include "../src/font.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
@@ -176,6 +177,17 @@ int main(int argc, char** argv) {
                objs.end());
     const size_t sceneSize = objs.size();
     MapRenderer r(master.get(), critterDat.get());
+    // Shouted lines float over the speaker for two seconds, in Fallout's font.
+    Font font;
+    std::vector<uint8_t> fb;
+    const bool haveFont = master->read("FONT1.FON", &fb) && parseFon(fb, &font);
+    size_t logSeen = 0;
+    struct Floating {
+        int speaker;
+        std::string text;
+        float until;
+    };
+    std::vector<Floating> floating;
     RenderOptions opt;
     opt.light = &light;
     const int W = 640, H = 380;
@@ -248,6 +260,19 @@ int main(int argc, char** argv) {
         opt.protos = &kinds;
         opt.view = {cam.x - W / 2, cam.y - H / 2, W, H};
         Image img = r.render(map, scene, e, opt);
+        for (; logSeen < s.log().size(); ++logSeen)
+            if (s.log()[logSeen].speaker >= 0)
+                floating.push_back({s.log()[logSeen].speaker, s.log()[logSeen].spoken, s.time() + 2.0f});
+        floating.erase(std::remove_if(floating.begin(), floating.end(), [&](const Floating& fl) { return fl.until < s.time(); }),
+                       floating.end());
+        if (haveFont)
+            for (const Floating& fl : floating) {
+                const Critter& c = s.critters()[fl.speaker];
+                if (c.escaped()) continue;
+                const ScreenPos p = g.centerOnScreen(g.posOf(c.tile));
+                const int w = font.textWidth(fl.text);
+                font.draw(img, p.x - img.origin.x - w / 2, p.y - img.origin.y - 80, fl.text, {255, 255, 120});
+            }
         missing += r.missingArt();
         fallbacks += r.animationFallbacks();
         if (r.missingArt()) ++badFrames;

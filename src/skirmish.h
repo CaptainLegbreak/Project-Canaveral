@@ -86,6 +86,8 @@ struct Critter {
 struct SkirmishEvent {
     float time;
     std::string text;
+    int speaker = -1;        // a critter's shouted line: who says it
+    std::string spoken;      // and the line itself
 };
 
 class Skirmish {
