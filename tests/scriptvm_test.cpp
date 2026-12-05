@@ -173,6 +173,18 @@ int main() {
     const auto vars = parseGameVariables("GAME_GLOBAL_VARS:\n//comment\nGVAR_A   :=0;  // (0)\n  GVAR_B :=7;\n");
     CHECK(vars.size() == 2 && vars[0].first == "GVAR_A" && vars[1].first == "GVAR_B" && vars[1].second == 7);
 
+    // A conversation's outcome: the speaker attacks after paying the player and giving an item.
+    Factions f = Factions::canaveralDefaults();
+    Progress pr;
+    std::vector<WorldEvent> ev = {{WorldEvent::Caps, 50, 0, kPlayerHandle},
+                                  {WorldEvent::ItemGiven, 40, 2, kPlayerHandle},
+                                  {WorldEvent::Experience, 1200, 0, kPlayerHandle},
+                                  {WorldEvent::Attack, 0, 0, kSpeakerHandle}};
+    CHECK(f.stance(f.find("Player"), f.find("Settlers")) == Stance::Friendly);
+    const ConversationResult res = applyWorldEvents(ev, f, f.find("Player"), f.find("Settlers"), pr, Special{});
+    CHECK(res.fight && res.caps == 50 && res.items.at(40) == 2 && res.experience == 1200 && res.levelsGained == 1);
+    CHECK(f.hostile(f.find("Settlers"), f.find("Player")) && pr.level == 2);
+
     if (failures) return 1;
     std::printf("scriptvm: ok\n");
     return 0;

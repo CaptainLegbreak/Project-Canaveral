@@ -31,6 +31,32 @@ std::vector<std::pair<std::string, int32_t>> parseGameVariables(const std::strin
     return out;
 }
 
+ConversationResult applyWorldEvents(const std::vector<WorldEvent>& events, Factions& factions, int playerFaction,
+                                    int speakerFaction, Progress& progress, const Special& player) {
+    ConversationResult r;
+    for (const WorldEvent& e : events) {
+        switch (e.kind) {
+            case WorldEvent::Attack:
+                r.fight = true;
+                factions.provoke(speakerFaction, playerFaction);
+                break;
+            case WorldEvent::Experience:
+                r.experience += e.value;
+                r.levelsGained += progress.addExperience(e.value, player);
+                break;
+            case WorldEvent::Caps:
+                if (e.who == kPlayerHandle) r.caps += e.value;
+                break;
+            case WorldEvent::ItemGiven: r.items[e.value] += e.count; break;
+            case WorldEvent::ItemTaken:
+                if (e.who == kSpeakerHandle) r.items[e.value] -= e.count;
+                break;
+            default: break;
+        }
+    }
+    return r;
+}
+
 bool DialogueHost::loadGlobals() {
     std::vector<uint8_t> b;
     if (!dat_.read("DATA\\VAULT13.GAM", &b)) return false;
@@ -108,7 +134,44 @@ bool DialogueHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue
         case 0x80C3: *r = ScriptValue::integer(map_[n(0)]); return true;
         case 0x80C4: map_[n(0)] = n(1); return true;
         case 0x80C5: *r = ScriptValue::integer(global_[n(0)]); return true;
-        case 0x80C6: global_[n(0)] = n(1); return true;
+        case 0x80C6:
+            if (global_[n(0)] != n(1)) events.push_back({WorldEvent::Global, n(0), n(1), 0});
+            global_[n(0)] = n(1);
+            return true;
+        case 0x80D0: case 0x80DD:  // attack(who, ...): the speaker turns on the player
+            events.push_back({WorldEvent::Attack, 0, 0, n(0) == kPlayerHandle ? kPlayerHandle : kSpeakerHandle});
+            return true;
+        case 0x80A1: events.push_back({WorldEvent::Experience, n(0), 0, kPlayerHandle}); return true;  // give_exp_points
+        case 0x80E0: events.push_back({WorldEvent::Reaction, n(0), 0, kSpeakerHandle}); return true;  // dialogue_reaction
+        case 0x80B3: *r = ScriptValue::integer(0); return true;  // reaction_influence: neutral
+        case 0x80ED: events.push_back({WorldEvent::Kill, 0, 0, n(0)}); return true;  // kill_critter
+        case 0x8138: *r = ScriptValue::integer(n(0) == kPlayerHandle ? playerCaps : speakerCaps); return true;
+        case 0x8139: {  // item_caps_adjust(who, amount)
+            int& caps = n(0) == kPlayerHandle ? playerCaps : speakerCaps;
+            caps = std::max(0, caps + n(1));
+            events.push_back({WorldEvent::Caps, n(1), 0, n(0) == kPlayerHandle ? kPlayerHandle : kSpeakerHandle});
+            *r = ScriptValue::integer(0);
+            return true;
+        }
+        case 0x80B7: {  // create_object_sid(pid, tile, elevation, script): a new object's handle
+            const int h = nextHandle_++;
+            created_[h] = n(0);
+            *r = ScriptValue::integer(h);
+            return true;
+        }
+        case 0x8100: {  // obj_pid
+            auto it = created_.find(n(0));
+            *r = ScriptValue::integer(it != created_.end() ? it->second : 0);
+            return true;
+        }
+        case 0x80D8:    // add_obj_to_inven(who, obj)
+        case 0x8116: {  // add_mult_objs_to_inven(who, obj, count)
+            auto it = created_.find(n(1));
+            const int pid = it != created_.end() ? it->second : n(1);
+            const int count = op == 0x8116 ? std::max(1, n(2)) : 1;
+            events.push_back({n(0) == kPlayerHandle ? WorldEvent::ItemGiven : WorldEvent::ItemTaken, pid, count, n(0)});
+            return true;
+        }
         case 0x80B4: {  // random(min, max)
             std::uniform_int_distribution<int> d(std::min(n(0), n(1)), std::max(n(0), n(1)));
             *r = ScriptValue::integer(d(rng_));

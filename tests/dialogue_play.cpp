@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
     int ran = 0, failed = 0, talked = 0, total = 0;
     std::map<std::string, int> errors;
     std::map<uint16_t, int> unhandled;
+    std::map<int, int> eventCounts;
     for (const std::string& entry : names) {
         std::string name = entry.substr(0, entry.find('.'));
         for (char& c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
@@ -83,7 +84,12 @@ int main(int argc, char** argv) {
             ++failed;
             errors[vm.error().substr(0, vm.error().find(" (at"))]++;
         }
+        for (const WorldEvent& e : host.events) eventCounts[e.kind]++;
         if (!all) {
+            static const char* kinds[] = {"attacks", "experience", "caps", "item to player", "item to speaker", "reaction",
+                                          "kill", "global"};
+            for (const WorldEvent& e : host.events)
+                std::printf("  {%s %d%s}\n", kinds[e.kind], e.value, e.kind == WorldEvent::Global ? (" = " + std::to_string(e.count)).c_str() : "");
             for (const std::string& line : host.transcript) std::printf("%s\n", utf8(line).c_str());
             std::printf("[%s, %zu instructions]\n", ok ? "ran through" : vm.error().c_str(), vm.instructionsRun());
         }
@@ -91,6 +97,11 @@ int main(int argc, char** argv) {
     if (all) {
         std::printf("%d scripts with talk_p_proc: %d ran through (%d said something), %d stopped\n", total, ran, talked, failed);
         for (auto& e : errors) std::printf("  %4d %s\n", e.second, e.first.c_str());
+        std::printf("world events (taking first options): %d attacks, %d experience, %d caps, %d items, %d reactions, %d "
+                    "globals changed\n",
+                    eventCounts[WorldEvent::Attack], eventCounts[WorldEvent::Experience], eventCounts[WorldEvent::Caps],
+                    eventCounts[WorldEvent::ItemGiven] + eventCounts[WorldEvent::ItemTaken], eventCounts[WorldEvent::Reaction],
+                    eventCounts[WorldEvent::Global]);
         std::printf("game opcodes left to defaults (most used): ");
         std::vector<std::pair<int, uint16_t>> v;
         for (auto& u : unhandled) v.push_back({u.second, u.first});
