@@ -191,7 +191,7 @@ int main(int argc, char** argv) {
     const size_t base = objs.size();
     int frames = 0, missing = 0;
     float quiet = 0, lootTime = 0;
-    std::vector<std::string> looted;
+    std::vector<std::pair<std::string, int>> looted;  // in the order first picked up, like kinds together
     for (int tick = 0; tick < 25 * seconds; ++tick) {
         s.step();
         // Ends three seconds after the last side falls, the hero does, or nobody is fighting any more.
@@ -210,7 +210,10 @@ int main(int argc, char** argv) {
             lootTime += Skirmish::kTick;
             for (const GroundItem& gi : s.pickUp(0)) {
                 const ItemProto* p = items.byPid(gi.pid);
-                looted.push_back(std::to_string(gi.count) + " x " + (p ? p->name : std::to_string(gi.pid)));
+                const std::string name = p ? p->name : std::to_string(gi.pid);
+                auto same = std::find_if(looted.begin(), looted.end(), [&](const auto& l) { return l.first == name; });
+                if (same != looted.end()) same->second += gi.count;
+                else looted.push_back({name, gi.count});
             }
             int best = -1, bestD = 1 << 30;
             for (const GroundItem& gi : s.ground()) {
@@ -229,6 +232,16 @@ int main(int argc, char** argv) {
         cam.x += (hp.x - cam.x) / 3;
         cam.y += (hp.y - cam.y) / 3;
         objs.resize(base);
+        // What lies on the ground, drawn with its own art under the critters (one of a kind per hex is enough).
+        for (const GroundItem& gi : s.ground()) {
+            const ItemProto* p = items.byPid(gi.pid);
+            if (!p || p->fid < 0) continue;
+            MapObject o;
+            o.tile = gi.tile;
+            o.pid = gi.pid;
+            o.fid = p->fid;
+            objs.push_back(o);
+        }
         for (const Critter& c : s.critters()) {
             if (c.escaped() || c.fid < 0) continue;
             MapObject o;
@@ -270,7 +283,7 @@ int main(int argc, char** argv) {
     for (const auto& ev : s.log()) std::printf("  %6.2f %s\n", ev.time, ev.text.c_str());
     if (!looted.empty()) {
         std::printf("the Chosen One picks up:");
-        for (const std::string& l : looted) std::printf(" %s;", l.c_str());
+        for (const auto& [name, count] : looted) std::printf(" %d x %s;", count, name.c_str());
         std::printf("\n");
     }
     int suspicious = 0, alerted = 0;
