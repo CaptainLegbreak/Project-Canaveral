@@ -1,0 +1,130 @@
+// A headless fight: Canaveral's systems run together on a level at the game's 25 ticks a second. Critters see and
+// hear (perception, noise), decide (ai), choose targets (factions), walk hex to hex (pathing), and attack, heal,
+// throw grenades and call for help (combat). It is the test bed for the rules until the engine build takes them
+// over, and a balancing tool: run a fight many times and read the log.
+#pragma once
+
+#include <random>
+#include <string>
+#include <vector>
+
+#include "ai.h"
+#include "combat.h"
+#include "factions.h"
+#include "level.h"
+#include "lighting.h"
+#include "noise.h"
+#include "perception.h"
+#include "perks.h"
+#include "protos.h"
+#include "stats.h"
+
+namespace canaveral {
+
+struct Weapon {
+    std::string name = "Fists";
+    int minDamage = 1, maxDamage = 2;
+    int range = 1;              // hexes
+    bool ranged = false;
+    float secondsPerAttack = 1.0f;
+    Skill skill = Skill::Unarmed;
+    DamageType damageType = DamageType::Normal;
+    int ammoMultiplier = 1, ammoDivisor = 1, ammoResistance = 0;  // from the loaded ammunition
+    int minStrength = 0;
+    int animationCode = 0;  // Fallout's weapon animation set (0 none, 1 knife, ... 5 pistol, 7 rifle)
+};
+
+struct Critter {
+    std::string name;
+    int faction = 0;
+    int tile = -1;
+    HexDir facing = HexDir::E;
+    Special special;
+    int maxHitPoints = 20, hitPoints = 20;
+    int armorClass = 5;  // Agility plus armour
+    std::array<int, kDamageTypes> threshold{}, resistance{};
+    Weapon weapon;
+    int experience = 0;        // what killing it is worth
+    int experienceEarned = 0;  // from its own kills
+    int skillBonus = 0;  // training on top of SPECIAL (Fallout's critter prototypes carry their skill levels)
+    AiPacket packet;
+    Modifiers mods;         // its traits and perks (perks.h)
+    bool sneaking = false;
+    int sneakBonus = 0;     // trained Sneak on top of SPECIAL
+    int stimpaks = 0, grenades = 0, chems = 0;
+    // What those are (the defaults are Fallout 2's Stimpak, Buffout and Frag Grenade; loadout.h fills them from the
+    // install's prototypes).
+    DrugProto stimpak{{-2, 35, -1}, {10, 20, 0}};
+    DrugProto chem{{0, 5, 2}, {2, 2, 3}};
+    std::string chemName = "Buffout";
+    Weapon grenade{"Frag Grenade", 20, 35, 15, true, 1.0f, Skill::Throwing, DamageType::Explosion};
+    float secondsPerHex = 0.35f;
+    int fid = -1;          // its art (critter list index), for drawing
+    int weaponArt = 0;     // the weapon animation set in hand (0 none, 5 pistol, ...)
+
+    // Running state.
+    AwarenessMeter meter;
+    int target = -1;
+    float cooldown = 0, stagger = 0, sinceSeen = 0;
+    bool calledForHelp = false, usedChem = false;
+    AiDecision pending;  // an action winding up (telegraphed)
+    float windup = 0;
+    int lastAttacker = -1, damageTaken = 0;
+    float lastGrenade = -100;  // when it last threw one
+    int fromTile = -1;      // the hex it last stepped from, and how much of that step is left to walk (seconds):
+    float stepLeft = 0;     // for drawing it between hexes
+    int animation = 0;      // what it is doing, in Fallout's animation numbers (0 stand, 1 walk, 45 fire, 20 fall)
+    float animationTime = 0;  // since that started
+    int home = -1, wanderGoal = -1;  // idle critters wander around where they started
+    int wanderRadius = 6;
+    bool alive() const { return hitPoints > 0; }
+    bool escaped() const { return tile < 0; }  // fled out of the fight
+};
+
+struct SkirmishEvent {
+    float time;
+    std::string text;
+};
+
+class Skirmish {
+public:
+    static constexpr float kTick = 0.04f;
+
+    Skirmish(const LevelElevation& level, Factions factions, unsigned seed = 1);
+    void setLight(const LightMap* light) { light_ = light; }
+    int add(const Critter& c);
+
+    // Advances one tick.
+    void step();
+    // Runs until one side is left standing or `seconds` pass. Returns the time taken.
+    float run(float seconds);
+
+    const std::vector<Critter>& critters() const { return critters_; }
+    const std::vector<SkirmishEvent>& log() const { return log_; }
+    float time() const { return time_; }
+    // Factions still with critters alive and fighting (not fled off).
+    int sidesStanding() const;
+
+private:
+    void perceive(int i);
+    void act(int i);
+    void execute(int i, const AiDecision& d);
+    void attack(int i, int t);
+    void hurt(int victim, int attacker, int damage);
+    void noise(int tile, NoiseKind kind);
+    void stepToward(int i, int tile, bool away);
+    bool occupied(int tile, int except) const;
+    void say(const std::string& s);
+
+    const LevelElevation& level_;
+    Factions factions_;
+    const LightMap* light_ = nullptr;
+    std::vector<Critter> critters_;
+    std::vector<float> moveTimer_;
+    std::vector<SkirmishEvent> log_;
+    std::mt19937 rng_;
+    float time_ = 0;
+    CombatTuning tuning_;
+};
+
+}  // namespace canaveral

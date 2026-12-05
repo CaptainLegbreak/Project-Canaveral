@@ -1,0 +1,377 @@
+#include "skirmish.h"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "loadout.h"
+#include "noise.h"
+#include "pathing.h"
+
+namespace canaveral {
+
+Skirmish::Skirmish(const LevelElevation& level, Factions factions, unsigned seed)
+    : level_(level), factions_(std::move(factions)), rng_(seed) {}
+
+int Skirmish::add(const Critter& c) {
+    critters_.push_back(c);
+    if (critters_.back().home < 0) critters_.back().home = c.tile;
+    moveTimer_.push_back(0);
+    return int(critters_.size()) - 1;
+}
+
+void Skirmish::say(const std::string& s) { log_.push_back({time_, s}); }
+
+static void animate(Critter& c, int animation) {
+    c.animation = animation;
+    c.animationTime = 0;
+}
+
+bool Skirmish::occupied(int tile, int except) const {
+    for (size_t j = 0; j < critters_.size(); ++j)
+        if (int(j) != except && critters_[j].alive() && critters_[j].tile == tile) return true;
+    return false;
+}
+
+int Skirmish::sidesStanding() const {
+    std::vector<int> sides;
+    for (const Critter& c : critters_)
+        if (c.alive() && c.tile >= 0 && std::find(sides.begin(), sides.end(), c.faction) == sides.end())
+            sides.push_back(c.faction);
+    // Sides that aren't hostile to anyone left don't count as still fighting.
+    int fighting = 0;
+    for (int a : sides) {
+        bool hasEnemy = false;
+        for (int b : sides) hasEnemy |= factions_.hostile(a, b);
+        fighting += hasEnemy;
+    }
+    return fighting;
+}
+
+void Skirmish::noise(int tile, NoiseKind kind) {
+    std::vector<Listener> ls;
+    for (Critter& c : critters_)
+        if (c.alive() && !c.escaped()) ls.push_back({c.tile, c.special[Stat::Perception], c.faction, &c.meter});
+    broadcastNoise({tile, noiseLoudness(kind)}, &level_, ls);
+}
+
+void Skirmish::perceive(int i) {
+    Critter& me = critters_[i];
+    float best = 0;
+    int bestTile = -1;
+    std::vector<TargetCandidate> cands(critters_.size());
+    for (size_t j = 0; j < critters_.size(); ++j) {
+        const Critter& o = critters_[j];
+        TargetCandidate& c = cands[j];
+        c.faction = o.faction;
+        c.hitPoints = o.alive() && o.tile >= 0 ? o.hitPoints : 0;
+        c.maxHitPoints = o.maxHitPoints;
+        if (int(j) == i || !c.hitPoints || !factions_.hostile(me.faction, o.faction)) continue;
+        Target tgt{o.tile, o.sneaking, 0, moveTimer_[j] > 0};
+        if (o.sneaking) {
+            tgt.sneakSkill = baseSkill(Skill::Sneak, o.special) + o.sneakBonus + o.mods.allSkills;
+            if (light_ && light_->at(o.tile) < kLightMax / 2) tgt.sneakSkill += o.mods.sneakInDarkness;
+            if (o.mods.silentRunning) tgt.moving = false;
+        }
+        const float v = visibility({me.tile, me.facing, me.special[Stat::Perception], me.mods.ambientLight}, tgt, &level_,
+                                   light_);
+        HexGrid g;
+        c.distance = g.distance(g.posOf(me.tile), g.posOf(o.tile));
+        c.visible = v > 0;
+        c.attackingMe = me.lastAttacker == int(j);
+        c.damageDealtToMe = c.attackingMe ? me.damageTaken : 0;
+        c.current = me.target == int(j);
+        if (v > best) {
+            best = v;
+            bestTile = o.tile;
+        }
+    }
+    me.meter.update(kTick, best, bestTile);
+    me.sinceSeen = best > 0 ? 0 : me.sinceSeen + kTick;
+    const int t = chooseTarget(factions_, me.faction, cands);
+    if (t >= 0) me.target = t;
+    else if (me.target >= 0 && !critters_[me.target].alive()) me.target = -1;
+}
+
+void Skirmish::stepToward(int i, int tile, bool away) {
+    Critter& me = critters_[i];
+    if (moveTimer_[i] > 0 || tile < 0) return;
+    HexGrid g;
+    int next = -1;
+    if (away) {
+        // The open neighbour farthest from the threat.
+        int bestD = -1;
+        for (int d = 0; d < kHexDirCount; ++d) {
+            const HexPos p = g.neighbor(g.posOf(me.tile), static_cast<HexDir>(d));
+            if (!g.contains(p)) continue;
+            const int t = g.tileOf(p);
+            if ((level_.block[t] & kBlockMove) || occupied(t, i)) continue;
+            const int dist = g.distance(p, g.posOf(tile));
+            if (dist > bestD) {
+                bestD = dist;
+                next = t;
+            }
+        }
+    } else {
+        const auto path = findPath(level_, me.tile, tile, 200, [&](int t) { return occupied(t, i); }, true);
+        if (!path.empty()) next = path.front();
+    }
+    if (next < 0 || occupied(next, i)) return;
+    me.facing = g.direction(g.posOf(me.tile), g.posOf(next));
+    me.fromTile = me.tile;
+    me.stepLeft = me.secondsPerHex;
+    me.tile = next;
+    moveTimer_[i] = me.secondsPerHex;
+    if (me.animation != 1) animate(me, 1);
+    NoiseKind step = away ? NoiseKind::Run : NoiseKind::Step;
+    if (me.sneaking && (!away || me.mods.silentRunning)) step = NoiseKind::SneakStep;
+    noise(me.tile, step);
+}
+
+void Skirmish::hurt(int victim, int attacker, int damage) {
+    Critter& v = critters_[victim];
+    v.hitPoints -= damage;
+    v.lastAttacker = attacker;
+    v.damageTaken += damage;
+    if (attacker >= 0 && factions_.provoke(critters_[attacker].faction, v.faction))
+        say(factions_.name(v.faction) + " turn hostile to " + factions_.name(critters_[attacker].faction));
+    if (v.alive()) {
+        if (attacker >= 0) v.meter.alarm(critters_[attacker].tile);
+        if (staggers(tuning_, damage, v.maxHitPoints)) {
+            v.stagger = tuning_.staggerSeconds;
+            animate(v, 14);  // hit from the front
+        }
+    } else {
+        animate(v, 20);  // falls back, dead
+        if (attacker >= 0 && v.experience > 0 && factions_.hostile(critters_[attacker].faction, v.faction) &&
+            critters_[attacker].faction != v.faction) {
+            critters_[attacker].experienceEarned += v.experience;
+            say(v.name + " dies (" + critters_[attacker].name + " earns " + std::to_string(v.experience) + " XP)");
+        } else {
+            say(v.name + " dies");
+        }
+    }
+}
+
+void Skirmish::attack(int i, int t) {
+    Critter& me = critters_[i];
+    Critter& o = critters_[t];
+    HexGrid g;
+    AttackInput a;
+    a.skill = baseSkill(me.weapon.skill, me.special) + me.skillBonus + me.mods.allSkills;
+    a.strengthShortfall = me.weapon.minStrength - me.special[Stat::Strength];
+    a.ranged = me.weapon.ranged;
+    a.perception = me.special[Stat::Perception] + me.mods.perceptionForRange;
+    a.distance = g.distance(g.posOf(me.tile), g.posOf(o.tile));
+    a.targetArmorClass = std::max(0, o.armorClass + o.mods.armorClass);
+    if (light_) a.light = light_->at(o.tile);
+    me.facing = g.direction(g.posOf(me.tile), g.posOf(o.tile));
+    animate(me, me.weapon.ranged && me.weapon.animationCode ? 45 : 16);  // fire, or punch and bite
+    me.cooldown = std::max(0.25f, me.weapon.secondsPerAttack +
+                                      (me.weapon.ranged ? me.mods.rangedAttackSeconds : me.mods.meleeAttackSeconds));
+    const int chance = chanceToHit(a);
+    noise(me.tile, me.weapon.ranged ? NoiseKind::Gunshot : NoiseKind::Melee);
+    if (!rollPercent(chance, rng_)) {
+        say(me.name + " misses " + o.name + " (" + std::to_string(chance) + "%)");
+        return;
+    }
+    DamageInput d;
+    d.minDamage = me.weapon.minDamage;
+    d.maxDamage = me.weapon.maxDamage;
+    d.bonus = me.weapon.ranged ? me.mods.bonusRangedDamage : derive(me.special).meleeDamage + me.mods.bonusMeleeDamage;
+    const int type = int(me.weapon.damageType);
+    d.threshold = o.threshold[type];
+    d.resistance = o.resistance[type] + o.mods.resistance[type];
+    d.ammoMultiplier = me.weapon.ammoMultiplier;
+    d.ammoDivisor = me.weapon.ammoDivisor;
+    d.ammoResistanceModifier = me.weapon.ammoResistance;
+    const bool crit =
+        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance, BodyPart::Uncalled), rng_);
+    if (crit) d.criticalMultiplier = std::max(2, 4 + me.mods.criticalMultiplierHalves);
+    const int dmg = rollDamage(d, rng_) * me.mods.damagePercent / 100;
+    say(me.name + (crit ? " critically hits " : " hits ") + o.name + " for " + std::to_string(dmg));
+    hurt(t, i, dmg);
+}
+
+void Skirmish::execute(int i, const AiDecision& d) {
+    Critter& me = critters_[i];
+    HexGrid g;
+    switch (d.action) {
+        case AiAction::Wait: break;
+        case AiAction::LookToward:
+            if (d.tile >= 0 && d.tile != me.tile) me.facing = g.direction(g.posOf(me.tile), g.posOf(d.tile));
+            break;
+        case AiAction::MoveTo:
+        case AiAction::TakeCover: stepToward(i, d.tile, false); break;
+        case AiAction::Flee: stepToward(i, d.tile, true); break;
+        case AiAction::Attack:
+            if (me.cooldown <= 0 && me.target >= 0) {
+                const int dist = g.distance(g.posOf(me.tile), g.posOf(critters_[me.target].tile));
+                if (dist <= me.weapon.range) attack(i, me.target);
+                else stepToward(i, critters_[me.target].tile, false);
+            }
+            break;
+        case AiAction::UseStimpak:
+            --me.stimpaks;
+            animate(me, 11);
+            say(me.name + " uses a stimpak: " + applyDrug(me, me.stimpak, rng_));
+            break;
+        case AiAction::UseChem:
+            --me.chems;
+            animate(me, 11);
+            me.usedChem = true;
+            say(me.name + " takes " + me.chemName + ": " + applyDrug(me, me.chem, rng_));
+            break;
+        case AiAction::ThrowGrenade: {
+            --me.grenades;
+            animate(me, 18);
+            me.lastGrenade = time_;
+            say(me.name + " throws a grenade");
+            noise(d.tile, NoiseKind::Explosion);
+            std::uniform_int_distribution<int> dmg(me.grenade.minDamage, me.grenade.maxDamage);
+            const int type = int(me.grenade.damageType);
+            for (size_t j = 0; j < critters_.size(); ++j) {
+                Critter& o = critters_[j];
+                if (!o.alive() || g.distance(g.posOf(o.tile), g.posOf(d.tile)) > 2) continue;
+                const int hit =
+                    std::max(0, dmg(rng_) - o.threshold[type]) *
+                    (100 - std::clamp(o.resistance[type] + o.mods.resistance[type], 0, 90)) / 100;
+                say("  the blast hits " + o.name + " for " + std::to_string(hit));
+                hurt(int(j), i, hit);
+            }
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AiAction::CallForHelp: {
+            me.calledForHelp = true;
+            std::vector<Listener> ls;
+            for (Critter& c : critters_)
+                if (c.alive()) ls.push_back({c.tile, c.special[Stat::Perception], c.faction, &c.meter});
+            Listener caller{me.tile, me.special[Stat::Perception], me.faction, &me.meter};
+            const int n = raiseAlarm(caller, &level_, ls);
+            say(me.name + " shouts for help (" + std::to_string(n) + " answer)");
+            break;
+        }
+    }
+}
+
+void Skirmish::act(int i) {
+    Critter& me = critters_[i];
+    me.cooldown = std::max(0.0f, me.cooldown - kTick);
+    moveTimer_[i] = std::max(0.0f, moveTimer_[i] - kTick);
+    if (me.stagger > 0) {
+        me.stagger -= kTick;
+        return;
+    }
+    if (me.windup > 0) {  // a telegraphed action finishing its wind-up
+        me.windup -= kTick;
+        if (me.windup <= 0) execute(i, me.pending);
+        return;
+    }
+    AiSituation s;
+    s.hitPoints = me.hitPoints;
+    s.maxHitPoints = me.maxHitPoints;
+    s.awareness = me.meter.state();
+    s.lastSeenTile = me.meter.lastSeenTile();
+    s.secondsSinceSeen = me.sinceSeen;
+    HexGrid g;
+    const bool hasTarget = me.target >= 0 && critters_[me.target].alive();
+    s.targetVisible = hasTarget && me.sinceSeen == 0;
+    if (hasTarget) {
+        s.targetTile = critters_[me.target].tile;
+        s.targetDistance = g.distance(g.posOf(me.tile), g.posOf(s.targetTile));
+    }
+    s.enemies = 0;
+    s.allies = 0;
+    for (size_t j = 0; j < critters_.size(); ++j) {
+        const Critter& o = critters_[j];
+        if (int(j) == i || !o.alive()) continue;
+        if (o.escaped()) continue;
+        if (o.faction == me.faction) {
+            ++s.allies;
+            const bool throwing = (o.windup > 0 && o.pending.action == AiAction::ThrowGrenade) || time_ - o.lastGrenade < 2.0f;
+            if (throwing && hasTarget) s.allyGrenadeAtTarget = true;
+            if (hasTarget && g.distance(g.posOf(o.tile), g.posOf(s.targetTile)) <= 2) s.allyInBlast = true;
+            s.alliesUnaware |= o.meter.state() != Awareness::Alerted;
+        } else if (factions_.hostile(me.faction, o.faction) && o.meter.state() == Awareness::Alerted) {
+            ++s.enemies;
+            if (hasTarget && int(j) != me.target && g.distance(g.posOf(o.tile), g.posOf(s.targetTile)) <= 2)
+                ++s.enemiesNearTarget;
+        }
+    }
+    s.enemies = std::max(s.enemies, hasTarget ? 1 : 0);
+    s.hasStimpak = me.stimpaks > 0;
+    s.hasChem = me.chems > 0;
+    s.usedChem = me.usedChem;
+    s.hasGrenade = me.grenades > 0;
+    if (hasTarget && s.targetDistance <= 2) s.allyInBlast = true;  // itself
+    s.calledForHelp = me.calledForHelp;
+    const AiDecision d = decide(me.packet, s);
+    if (d.mode == AiMode::Flee) {
+        // Out of everyone's reach: it gets away and leaves the fight.
+        int nearest = 1000;
+        for (const Critter& o : critters_)
+            if (o.alive() && !o.escaped() && factions_.hostile(me.faction, o.faction))
+                nearest = std::min(nearest, g.distance(g.posOf(me.tile), g.posOf(o.tile)));
+        if (nearest > 15) {
+            say(me.name + " escapes");
+            me.tile = -1;
+            return;
+        }
+    }
+    if (me.meter.state() == Awareness::Alerted && d.mode == AiMode::Search && d.action == AiAction::Wait) {
+        me.meter.calm();
+        say(me.name + " gives up the search");
+    }
+    if (d.mode == AiMode::Idle) {
+        // Wander: now and then pick a nearby open hex around home and stroll there.
+        if (me.wanderGoal < 0 || me.wanderGoal == me.tile) {
+            me.wanderGoal = -1;
+            std::uniform_real_distribution<float> chance(0, 1);
+            if (me.wanderRadius > 0 && chance(rng_) < kTick / 3.0f) {
+                std::uniform_int_distribution<int> dir(0, kHexDirCount - 1), dist(1, me.wanderRadius);
+                const HexPos p = g.step(g.posOf(me.home), static_cast<HexDir>(dir(rng_)), dist(rng_));
+                const int t = g.tileOf(p);
+                if (!(level_.block[t] & kBlockMove) && !occupied(t, i)) me.wanderGoal = t;
+            }
+        }
+        if (me.wanderGoal >= 0 && moveTimer_[i] <= 0) {
+            const int before = me.tile;
+            stepToward(i, me.wanderGoal, false);
+            if (me.tile == before) me.wanderGoal = -1;  // no way there: pick another later
+        }
+        return;
+    }
+    me.wanderGoal = -1;
+    if (d.telegraphSeconds > 0) {
+        me.pending = d;
+        me.windup = d.telegraphSeconds;
+        return;
+    }
+    execute(i, d);
+}
+
+void Skirmish::step() {
+    for (size_t i = 0; i < critters_.size(); ++i) {
+        Critter& c = critters_[i];
+        c.animationTime += kTick;
+        c.stepLeft = std::max(0.0f, c.stepLeft - kTick);
+        // Back to standing when a move has played out and it isn't walking on.
+        if (c.alive() && c.animation != 0 && c.animationTime > 0.8f && moveTimer_[i] <= 0) animate(c, 0);
+    }
+    for (size_t i = 0; i < critters_.size(); ++i)
+        if (critters_[i].alive() && !critters_[i].escaped()) perceive(int(i));
+    for (size_t i = 0; i < critters_.size(); ++i)
+        if (critters_[i].alive() && !critters_[i].escaped()) act(int(i));
+    time_ += kTick;
+}
+
+float Skirmish::run(float seconds) {
+    const float start = time_;
+    while (time_ - start < seconds) {
+        step();
+        if (sidesStanding() <= 1) break;
+    }
+    return time_ - start;
+}
+
+}  // namespace canaveral

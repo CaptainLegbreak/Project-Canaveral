@@ -1,0 +1,104 @@
+# Project Canaveral: Fallout Canaveral's own engine code (Fallout's hex grid and file
+# formats, Tactics sprites, occluders). Builds on its own on any platform, with its tests.
+cmake_minimum_required(VERSION 3.16)
+project(canaveral_core CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(canaveral_core STATIC
+    src/hexgrid.cpp
+    src/dat.cpp
+    src/frm.cpp
+    src/falloutmap.cpp
+    src/mapobjects.cpp
+    src/maprender.cpp
+    src/walker.cpp
+    src/ziparchive.cpp
+    src/tactics.cpp
+    src/roofs.cpp
+    src/level.cpp
+    src/lighting.cpp
+    src/perception.cpp
+    src/noise.cpp
+    src/stats.cpp
+    src/combat.cpp
+    src/ai.cpp
+    src/factions.cpp
+    src/pathing.cpp
+    src/skirmish.cpp
+    src/protos.cpp
+    src/loadout.cpp
+    src/perks.cpp
+)
+find_package(ZLIB REQUIRED)
+target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)
+target_include_directories(canaveral_core PUBLIC src)
+
+enable_testing()
+add_executable(hexgrid_test tests/hexgrid_test.cpp)
+target_link_libraries(hexgrid_test canaveral_core)
+add_test(NAME hexgrid COMMAND hexgrid_test)
+
+add_executable(data_test tests/data_test.cpp)
+target_link_libraries(data_test canaveral_core)
+add_test(NAME data COMMAND data_test)
+# Reads your own Fallout installs: data_check <Fallout folder> [<Fallout 2 folder>]
+add_executable(data_check tests/data_check.cpp)
+target_link_libraries(data_check canaveral_core)
+# Reads every map in your installs and renders one map's floors and roofs: map_check <Fallout folder> [map] [out.ppm]
+add_executable(map_check tests/map_check.cpp)
+target_link_libraries(map_check canaveral_core)
+# Draws a map elevation with its objects: map_preview <Fallout folder> <MAP name> <out.ppm> [elevation]
+add_executable(map_preview tests/map_preview.cpp)
+target_link_libraries(map_preview canaveral_core)
+# Walks a critter around a hexagon on a map and writes every frame: walk_preview <Fallout folder> <MAP> <out dir> <critter> <tile>
+add_executable(walk_preview tests/walk_preview.cpp)
+target_link_libraries(walk_preview canaveral_core)
+# Reads every Tactics sprite in a .bos archive and draws one: tactics_check <file.bos> [sprite path] [out.ppm]
+add_executable(tactics_check tests/tactics_check.cpp)
+target_link_libraries(tactics_check canaveral_core)
+add_executable(roofs_test tests/roofs_test.cpp)
+target_link_libraries(roofs_test canaveral_core)
+add_test(NAME roofs COMMAND roofs_test)
+add_executable(lighting_test tests/lighting_test.cpp)
+target_link_libraries(lighting_test canaveral_core)
+add_test(NAME lighting COMMAND lighting_test)
+add_executable(perception_test tests/perception_test.cpp)
+target_link_libraries(perception_test canaveral_core)
+add_test(NAME perception COMMAND perception_test)
+add_executable(noise_test tests/noise_test.cpp)
+target_link_libraries(noise_test canaveral_core)
+add_test(NAME noise COMMAND noise_test)
+add_executable(stats_test tests/stats_test.cpp)
+target_link_libraries(stats_test canaveral_core)
+add_test(NAME stats COMMAND stats_test)
+add_executable(combat_test tests/combat_test.cpp)
+target_link_libraries(combat_test canaveral_core)
+add_test(NAME combat COMMAND combat_test)
+add_executable(ai_test tests/ai_test.cpp)
+target_link_libraries(ai_test canaveral_core)
+add_test(NAME ai COMMAND ai_test)
+add_executable(factions_test tests/factions_test.cpp)
+target_link_libraries(factions_test canaveral_core)
+add_test(NAME factions COMMAND factions_test)
+add_executable(skirmish_test tests/skirmish_test.cpp)
+target_link_libraries(skirmish_test canaveral_core)
+add_test(NAME skirmish COMMAND skirmish_test)
+add_executable(loadout_test tests/loadout_test.cpp)
+target_link_libraries(loadout_test canaveral_core)
+add_test(NAME loadout COMMAND loadout_test)
+add_executable(perks_test tests/perks_test.cpp)
+target_link_libraries(perks_test canaveral_core)
+add_test(NAME perks COMMAND perks_test)
+# Turns every map into level data and checks the axial grid walks like Fallout's hexes: level_check <Fallout folder>
+add_executable(level_check tests/level_check.cpp)
+target_link_libraries(level_check canaveral_core)
+# Raiders against geckos on a real map, at an ambient light: skirmish_map <Fallout folder> <MAP> [ambient] [seeds]
+add_executable(skirmish_map tests/skirmish_map.cpp)
+target_link_libraries(skirmish_map canaveral_core)
+# Lists every item prototype in an install: item_check <Fallout folder> [weapon|ammo|armor|drug]
+add_executable(item_check tests/item_check.cpp)
+target_link_libraries(item_check canaveral_core)
+# Draws a simulated fight on a map with the critters' art: fight_preview <Fallout folder> <MAP> <out dir> <enemy> [seed] [ambient]
+add_executable(fight_preview tests/fight_preview.cpp)
+target_link_libraries(fight_preview canaveral_core)

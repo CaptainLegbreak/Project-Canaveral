@@ -1,0 +1,151 @@
+// Runs fights between raiders and geckos on an open level with a wall and checks they play out: the critters notice
+// each other, fight to a finish, the log tells the story, and the same seed gives the same fight.
+#include "../src/pathing.h"
+#include "../src/skirmish.h"
+
+#include <cstdio>
+#include <cstring>
+
+using namespace canaveral;
+
+static int failures = 0;
+#define CHECK(c)                                                    \
+    do {                                                            \
+        if (!(c)) {                                                 \
+            std::printf("%s:%d: %s\n", __FILE__, __LINE__, #c);     \
+            ++failures;                                             \
+        }                                                           \
+    } while (0)
+
+static LevelElevation openLevel() {
+    HexGrid g;
+    LevelElevation le;
+    le.present = true;
+    le.block.assign(g.tileCount(), 0);
+    // A wall of 9 hexes across the middle.
+    for (int y = 96; y <= 104; ++y) le.block[g.tileOf({100, y})] = kBlockMove | kBlockSight;
+    return le;
+}
+
+static Critter raider(const char* name, int tile) {
+    Critter c;
+    c.name = name;
+    c.tile = tile;
+    c.facing = HexDir::W;
+    c.special[Stat::Agility] = 6;
+    c.special[Stat::Perception] = 6;
+    c.maxHitPoints = c.hitPoints = int(30 * 1.5f);
+    c.armorClass = 10;
+    c.threshold[0] = 2;
+    c.resistance[0] = 20;
+    c.weapon = {"10mm pistol", 5, 12, 12, true, 1.2f, Skill::SmallGuns};
+    c.skillBonus = 40;  // a raider prototype's Small Guns is about 70
+    c.packet.usesGrenades = true;
+    c.packet.usesChems = true;
+    c.packet.preferredRange = 6;
+    c.stimpaks = 1;
+    c.grenades = 1;
+    c.chems = 1;
+    return c;
+}
+
+static Critter gecko(const char* name, int tile) {
+    Critter c;
+    c.name = name;
+    c.tile = tile;
+    c.facing = HexDir::E;
+    c.special[Stat::Agility] = 7;
+    c.special[Stat::Perception] = 5;
+    c.special[Stat::Strength] = 3;
+    c.maxHitPoints = c.hitPoints = int(14 * 1.5f);
+    c.armorClass = 12;
+    c.weapon = {"bite", 2, 5, 1, false, 0.8f, Skill::Unarmed};
+    c.packet.fleeAtHealthPercent = 20;
+    c.packet.callsForHelp = false;
+    c.packet.fleesWhenOutmatched = false;
+    c.secondsPerHex = 0.25f;
+    return c;
+}
+
+static Skirmish fight(const LevelElevation& le, unsigned seed) {
+    HexGrid g;
+    Factions f = Factions::canaveralDefaults();
+    Skirmish s(le, f, seed);
+    auto at = [&](int x, int y) { return g.tileOf({x, y}); };
+    Critter r1 = raider("Raider Jo", at(90, 100)), r2 = raider("Raider Mag", at(90, 103));
+    r1.faction = r2.faction = f.find("Raiders");
+    s.add(r1);
+    s.add(r2);
+    const char* names[] = {"Gecko 1", "Gecko 2", "Gecko 3"};
+    for (int k = 0; k < 3; ++k) {
+        Critter c = gecko(names[k], at(112, 106 + 2 * k));
+        c.faction = f.find("Wildlife");
+        s.add(c);
+    }
+    s.run(180.0f);
+    return s;
+}
+
+int main() {
+    HexGrid g;
+    const LevelElevation le = openLevel();
+    // Pathing goes around the wall.
+    const auto path = findPath(le, g.tileOf({95, 100}), g.tileOf({105, 100}));
+    CHECK(!path.empty() && path.size() > 10);
+    for (int t : path) CHECK(!(le.block[t] & kBlockMove));
+
+    int finished = 0, raiderWins = 0, geckoWins = 0;
+    for (unsigned seed = 1; seed <= 20; ++seed) {
+        Skirmish s = fight(le, seed);
+        if (s.sidesStanding() <= 1) ++finished;
+        int raiders = 0, geckos = 0;
+        for (const Critter& c : s.critters())
+            if (c.alive() && !c.escaped()) (c.name[0] == 'R' ? raiders : geckos)++;
+        raiderWins += raiders > 0 && geckos == 0;
+        geckoWins += geckos > 0 && raiders == 0;
+        if (seed == 1) {
+            std::printf("fight 1 (%.1f s):\n", s.time());
+            for (const auto& e : s.log()) std::printf("  %6.2f %s\n", e.time, e.text.c_str());
+        }
+    }
+    std::printf("20 fights: %d finished, raiders won %d, geckos won %d\n", finished, raiderWins, geckoWins);
+    CHECK(finished >= 18);
+    CHECK(raiderWins + geckoWins == finished);
+    // Same seed, same fight.
+    Skirmish a = fight(le, 7), b = fight(le, 7);
+    CHECK(a.log().size() == b.log().size() && a.time() == b.time());
+
+    // Bonus Rate of Fire: more shots in the same time at a target that can't die or fight back.
+    auto shots = [&](bool perk) {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 5);
+        Critter r = raider("Raider Jo", g.tileOf({90, 110}));
+        r.faction = f.find("Raiders");
+        r.packet.usesGrenades = r.packet.usesChems = false;
+        r.grenades = r.chems = 0;
+        if (perk) {
+            PerkRanks pr;
+            pr.add(Perk::BonusRateOfFire);
+            r.mods = modifiersFor({}, pr);
+        }
+        Critter dummy = gecko("Dummy", g.tileOf({94, 110}));
+        dummy.faction = f.find("Wildlife");
+        dummy.maxHitPoints = dummy.hitPoints = 100000;
+        dummy.weapon.range = 0;
+        dummy.packet.fleeAtHealthPercent = 0;
+        s.add(r);
+        s.add(dummy);
+        s.run(30.0f);
+        int n = 0;
+        for (const auto& e : s.log()) n += e.text.compare(0, 10, "Raider Jo ") == 0 &&
+                                         (e.text.find(" hits ") != std::string::npos || e.text.find(" misses ") != std::string::npos);
+        return n;
+    };
+    const int plain = shots(false), fast = shots(true);
+    std::printf("shots in 30 s: %d, with Bonus Rate of Fire %d\n", plain, fast);
+    CHECK(plain > 10 && fast > plain * 1.15);
+
+    if (failures) return 1;
+    std::printf("skirmish: ok\n");
+    return 0;
+}

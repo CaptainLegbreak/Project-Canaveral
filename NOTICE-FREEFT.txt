@@ -1,0 +1,8 @@
+Parts of src/tactics.cpp and src/tactics.h (the Fallout Tactics sprite reader: the <sprite>, <spranim> and
+<spranim_img> layout, the <zar> run-length images and their layered palettes) are adapted from FreeFT
+(https://github.com/nadult/FreeFT), Copyright (C) Krzysztof Jakubowski <nadult@fastmail.fm>, licensed under the
+GNU General Public License version 3 (LICENSE-GPL-3.0.txt).
+
+Those two files stay under GPL-3.0. Because the library links them in, any program built from this repository with
+them (the canaveral_core library and the tools) is distributed under GPL-3.0 as a whole; the rest of the code is
+also available under the MIT licence in LICENSE.
