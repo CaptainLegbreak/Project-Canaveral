@@ -1,5 +1,7 @@
 #include "protos.h"
 
+#include "canaveralitems.h"
+
 #include <cctype>
 
 namespace canaveral {
@@ -156,6 +158,8 @@ bool ItemLibrary::load(DatArchive& dat) {
         byPid_[it.pid] = items_.size();
         items_.push_back(it);
     }
+    // Canaveral's own items join Fallout's (canaveralitems.h).
+    if (!items_.empty()) addCanaveralItems(*this);
     return !items_.empty();
 }
 
@@ -164,6 +168,13 @@ ItemLibrary ItemLibrary::fromList(std::vector<ItemProto> list) {
     lib.items_ = std::move(list);
     for (size_t i = 0; i < lib.items_.size(); ++i) lib.byPid_[lib.items_[i].pid] = i;
     return lib;
+}
+
+bool ItemLibrary::add(const ItemProto& p) {
+    if (byPid_.count(p.pid)) return false;
+    byPid_[p.pid] = items_.size();
+    items_.push_back(p);
+    return true;
 }
 
 const ItemProto* ItemLibrary::byPid(int32_t pid) const {

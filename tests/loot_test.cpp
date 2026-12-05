@@ -2,6 +2,7 @@
 // what every kind of property does in a fight.
 #include "../src/balance.h"
 #include "../src/loadout.h"
+#include "../src/canaveralitems.h"
 #include "../src/itemart.h"
 #include "../src/itemlook.h"
 #include "../src/loot.h"
@@ -143,6 +144,21 @@ int main() {
     table.load(items);
     CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2 && table.accessoryBaseCount() == 5);
     std::mt19937 rng(42);
+
+    // ---- Canaveral's own items (canaveralitems.h): built on their donors, with Tactics pictures ----
+    {
+        ItemLibrary more = ItemLibrary::fromList({gun(5, "Assault Rifle", 20, 30, 45), trinket(433, "Mirrored Shades"),
+                                                  trinket(56, "Dog Tags")});
+        CHECK(addCanaveralItems(more) == 3);  // the AK-47, the bracelet and the goggles (the other donors are missing)
+        CHECK(addCanaveralItems(more) == 0);  // once only
+        const ItemProto* ak = more.byName("AK-47");
+        CHECK(ak && ak->pid >= kCanaveralItemPids && ak->weapon.maxDamage == 30 && ak->inventoryFid == -1 &&
+              ak->picture.find("AK-47") != std::string::npos);
+        LootTable t;
+        t.load(more);
+        CHECK(LootTable::accessorySlot(*more.byName("Brotherhood Bracelet")) == kHand &&
+              LootTable::accessorySlot(*more.byName("Night Vision Goggles")) == kHead && t.accessoryBaseCount() == 4);
+    }
 
     // ---- The tables ----
     {

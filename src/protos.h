@@ -77,6 +77,9 @@ struct ItemProto {
     AmmoProto ammo;
     ArmorProto armor;
     DrugProto drug;
+    // Canaveral's own items (canaveralitems.h): the Fallout Tactics item sprite whose inventory picture it shows
+    // (a path inside spr-sprites_0.bos); empty for Fallout's items, which use inventoryFid.
+    std::string picture;
 };
 
 // A critter prototype (proto\critters\*.pro, named in critters.lst, names in pro_crit.msg): its base statistics and
@@ -117,6 +120,8 @@ public:
     const ItemProto* byName(const std::string& name) const;  // first with this name (case-insensitive)
     // A library of given prototypes (tests).
     static ItemLibrary fromList(std::vector<ItemProto> list);
+    // Adds a prototype (Canaveral's own items); false when its pid is taken.
+    bool add(const ItemProto& p);
 
 private:
     std::vector<ItemProto> items_;

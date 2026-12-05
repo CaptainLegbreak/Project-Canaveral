@@ -365,8 +365,8 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Smuggler's End | Weapon | Laser Pistol | 12 | +25% Critical Chance; +30% Attack Rating; Adds 4-8 Laser Damage | the Talon mercenary's laser |
 | Protectron's Gaze | Weapon | Laser Pistol | 10 | +40% Attack Speed; Adds 5-15 Electrical Damage | made from a protectron's eye |
 | Wazer Wifle | Weapon | Laser Rifle | 14 | +20% Critical Chance; +15% Attack Speed; +1 to Charisma | Bryan Wilks' toy laser, all grown up |
-| Xuanlong Assault Rifle | Weapon | Assault Rifle | 16 | +35% Enhanced Damage; +20% Attack Speed; +20% Attack Rating | a Chinese assault rifle with a drum magazine |
-| Infiltrator | Weapon | Assault Rifle | 20 | +40% Enhanced Damage; +15% Critical Chance; +20% to Sneak | a silenced rifle from The Pitt |
+| Xuanlong Assault Rifle | Weapon | AK-47 | 16 | +35% Enhanced Damage; +20% Attack Speed; +20% Attack Rating | a Chinese assault rifle with a drum magazine |
+| Infiltrator | Weapon | AK-47 | 20 | +40% Enhanced Damage; +15% Critical Chance; +20% to Sneak | a silenced rifle from The Pitt |
 | Sydney's 10mm 'Ultra' SMG | Weapon | 10mm SMG | 12 | +30% Enhanced Damage; +25% Attack Speed; +10% Critical Chance | the relic hunter's gun |
 | Vengeance | Weapon | Gatling Laser | 26 | +50% Enhanced Damage; +15% Attack Speed; Adds 10-20 Laser Damage | a Brotherhood heavy's Gatling laser |
 | Eugene | Weapon | Minigun | 18 | +35% Enhanced Damage; +25% Attack Speed; +1 to Endurance | Rex's minigun, named after a friend |
@@ -391,7 +391,7 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Vampire's Edge | Weapon | Combat Knife | 12 | 10% Life Stolen per Hit; +30% Enhanced Damage | the Family's knife |
 | Ritual Knife | Weapon | Knife | 10 | +50% Enhanced Damage; +15% Critical Chance; +5 Life after each Kill | from the Dunwich Building |
 | Shishkebab | Weapon | Wakizashi Blade | 10 | Adds 10-20 Fire Damage; Incendiary: the target burns for 15 over 3 seconds | a lawnmower blade set on fire |
-| The Mauler | Weapon | Spiked Knuckles | 10 | +50% Enhanced Damage; 20% Chance of Open Wounds; +10% Critical Chance | Tunnel snake spiked knuckles |
+| The Mauler | Weapon | Knuckleduster | 10 | +50% Enhanced Damage; 20% Chance of Open Wounds; +10% Critical Chance | Tunnel snake spiked knuckles |
 | The Shocker | Weapon | Power Fist | 14 | Adds 10-25 Electrical Damage; 20% Chance to Knock Back | a power fist wired to shock |
 | Man Opener | Weapon | Ripper | 20 | +70% Enhanced Damage; 30% Chance of Open Wounds | The Pitt's auto axe |
 | Backwater Rifle | Weapon | Hunting Rifle | 14 | +50% Enhanced Damage; +15% Critical Chance; +30% Damage to Animals | Point Lookout's lever-action |
@@ -451,7 +451,7 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Big Boomer | Weapon | Sawed-Off Shotgun | 14 | +80% Enhanced Damage; 30% Chance to Knock Back | Tough Bob's sawed-off |
 | Chance's Knife | Weapon | Combat Knife | 12 | +50% Enhanced Damage; +20% Critical Chance; 10% Deadly Strike (double damage) | found at Chance's grave |
 | Chopper | Weapon | Knife | 6 | +60% Enhanced Damage; 15% Chance of Open Wounds | a cleaver from the White Glove kitchens |
-| Cram Opener | Weapon | Spiked Knuckles | 8 | +40% Enhanced Damage; +25% Damage to Humans; +10% Critical Chance | a spiked gauntlet with a can opener |
+| Cram Opener | Weapon | Razor Glove | 8 | +40% Enhanced Damage; +25% Damage to Humans; +10% Critical Chance | a spiked gauntlet with a can opener |
 | CZ57 Avenger | Weapon | Avenger Minigun | 24 | +50% Enhanced Damage; +25% Attack Speed; +30% Damage to Robots | the Gun Runners' prototype minigun |
 | Dinner Bell | Weapon | Combat Shotgun | 16 | +50% Enhanced Damage; +20% Attack Speed | a hunting shotgun rung in Freeside |
 | Gobi Campaign Scout Rifle | Weapon | Scoped Hunting Rifle | 14 | +40% Enhanced Damage; +20% Critical Chance; +30% Attack Rating | a scout rifle from the Gobi campaign |
@@ -471,7 +471,7 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Pushy | Weapon | Power Fist | 14 | +40% Enhanced Damage; 40% Chance to Knock Back | a power fist that sends them flying |
 | Q-35 Matter Modulator | Weapon | Turbo Plasma Rifle | 30 | +50% Enhanced Damage; +20% Attack Speed; Adds 10-20 Plasma Damage | a prototype plasma rifle from REPCONN |
 | Ratslayer | Weapon | Hunting Rifle | 4 | +40% Attack Rating; +30% Enhanced Damage; +1 to Agility; +30% Damage to Animals | a varmint rifle for rats |
-| Recompense of the Fallen | Weapon | Spiked Knuckles | 22 | +80% Enhanced Damage; +15% Critical Chance; +5 Life after each Kill | a fist of NCR dogtags |
+| Recompense of the Fallen | Weapon | Knuckleduster | 22 | +80% Enhanced Damage; +15% Critical Chance; +5 Life after each Kill | a fist of NCR dogtags |
 | Tesla-Beaton Prototype | Weapon | Gatling Laser | 30 | Adds 30-60 Electrical Damage; +40% Damage to Robots | a Tesla cannon prototype |
 | That Gun | Weapon | .223 Pistol | 6 | +50% Enhanced Damage; +15% Critical Chance | a .223 pistol from Novac |
 | Thump-Thump | Weapon | Rocket Launcher | 18 | Explosive: hits burst for 10-25 in a hex; +30% Enhanced Damage; +15% Attack Speed | a grenade launcher from the Powder Gangers |
@@ -495,8 +495,8 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | The Humble Cudgel | Weapon | Club | 4 | +40% Enhanced Damage; +25% Critical Chance | a humble cudgel from the Big Empty |
 | Figaro | Weapon | Switchblade | 8 | +40% Enhanced Damage; 20% Chance of Open Wounds; +15% Attack Speed | a straight razor with a tune |
 | Two-Step Goodbye | Weapon | Power Fist | 20 | +60% Enhanced Damage; 30% Chance to Knock Back; Explosive: hits burst for 10-20 in a hex | a ballistic fist from the Divide |
-| Fist of Rawr | Weapon | Spiked Knuckles | 14 | +60% Enhanced Damage; +20% Critical Chance; +30% Damage to Animals | a deathclaw gauntlet |
-| Embrace of the Mantis King! | Weapon | Spiked Knuckles | 6 | +40% Enhanced Damage; +40% Damage to Insects; +15% Attack Speed | a mantis gauntlet |
+| Fist of Rawr | Weapon | Tiger Claws | 14 | +60% Enhanced Damage; +20% Critical Chance; +30% Damage to Animals | a deathclaw gauntlet |
+| Embrace of the Mantis King! | Weapon | Tiger Claws | 6 | +40% Enhanced Damage; +40% Damage to Insects; +15% Attack Speed | a mantis gauntlet |
 | Zhu-Rong v418 Chinese Pistol | Weapon | 9mm Mauser | 10 | Adds 5-15 Fire Damage; Incendiary: the target burns for 15 over 3 seconds | an incendiary Chinese pistol |
 | Lil' Devil | Weapon | Desert Eagle .44 | 12 | +40% Enhanced Damage; +15% Critical Chance; +15% Attack Speed | a Gun Runners' .45 auto |
 | Armor of the 87th Tribe | Armour | Leather Armor Mark II | 22 | +50% Enhanced Defense; +40 to Life; Fire Resist +20% | the Legion's 87th Tribe armour |
@@ -516,8 +516,8 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Sierra Madre Armor, Reinforced | Armour | Metal Armor Mark II | 28 | +50% Enhanced Defense; Plasma Resist +20%; Laser Resist +20% | the Sierra Madre security armour |
 | Lonesome Road Riot Gear | Armour | Combat Armor Mark II | 32 | +60% Enhanced Defense; All Resistances +10%; Replenish Life +5 per 5 Seconds | riot gear from the Divide |
 | Boone's Beret | Head | Mirrored Shades | 10 | +10% Critical Chance; +1 to Perception; +10% Attack Rating | the 1st Recon beret |
-| Elite Riot Gear Helmet | Head | Mirrored Shades | 28 | +15 Armor Class; All Resistances +10%; +5% Critical Chance | the elite Rangers' helmet |
-| Lonesome Road Helmet | Head | Mirrored Shades | 30 | +12 Armor Class; +30 to Life; +1 to Perception | the Courier's riot helmet from the Divide |
+| Elite Riot Gear Helmet | Weapon | Night Vision Goggles | 28 | +15 Armor Class; All Resistances +10%; +5% Critical Chance | the elite Rangers' helmet |
+| Lonesome Road Helmet | Weapon | Night Vision Goggles | 30 | +12 Armor Class; +30 to Life; +1 to Perception | the Courier's riot helmet from the Divide |
 | NCR Dogtag | Neck | Dog Tags | 6 | +20 to Life; Normal Resist +10% | a fallen NCR soldier's tag |
 | Ranger's Last Tag | Neck | Dog Tags | 20 | +40 to Life; +30% Attack Rating; +1 to Perception | a Desert Ranger's tag |
 | Sierra Madre Necklace | Neck | Necklace | 24 | 6% Life Stolen per Hit; +30 to Life; 40% Extra Caps from Monsters | a Sierra Madre trinket |
@@ -528,7 +528,7 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 
 | Unique | Slot | Built on | Level | Powers | What it is |
 |---|---|---|---|---|---|
-| December's Child | Weapon | Assault Rifle | 18 | +25% Attack Speed; +30% Enhanced Damage; +1 to Agility | a combat rifle from the Atom Cats |
+| December's Child | Weapon | M-14 Rifle | 18 | +25% Attack Speed; +30% Enhanced Damage; +1 to Agility | a combat rifle from the Atom Cats |
 | Deliverer | Weapon | 10mm Pistol | 14 | +40% Attack Rating; +15% Critical Chance; +15% to Sneak | the Railroad's silenced pistol |
 | Eddie's Peace | Weapon | .44 Magnum Revolver | 16 | +50% Enhanced Damage; 25% Chance to Slow Target | Eddie Winter's .44 |
 | The Gainer | Weapon | .44 Magnum Revolver | 14 | Adds 10-20 Fire Damage; Incendiary: the target burns for 15 over 3 seconds | a .44 that sets them alight |
@@ -539,7 +539,7 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Le Fusil Terribles | Weapon | Combat Shotgun | 20 | +50% Enhanced Damage; Violent: +25% damage, -25% attack rating | a terrible shotgun of the Commonwealth |
 | Lucky Eddy | Weapon | Hunting Rifle | 12 | +2 to Luck; +15% Critical Chance; +30% Enhanced Damage | a lever-action rifle with Eddy's luck |
 | Old Reliable | Weapon | Hunting Rifle | 18 | Two Shot: fires an extra projectile (75%); +30% Enhanced Damage | a lever-action rifle from Far Harbor |
-| Overseer's Guardian | Weapon | Assault Rifle | 14 | Two Shot: fires an extra projectile (75%); +25% Enhanced Damage | the Vault 81 overseer's combat rifle |
+| Overseer's Guardian | Weapon | M-14 Rifle | 14 | Two Shot: fires an extra projectile (75%); +25% Enhanced Damage | the Vault 81 overseer's combat rifle |
 | The Problem Solver | Weapon | FN FAL | 18 | Furious: +15% damage per consecutive hit on a target; +15% Attack Speed | a handmade rifle that solves problems |
 | Radical Conversion | Weapon | Assault Rifle | 22 | Penetrating: ignores 30% of damage resistance; Irradiated: 15 radiation damage over 5 seconds | a radium rifle from Far Harbor |
 | Reba | Weapon | Hunting Rifle | 8 | +40% Enhanced Damage; +30% Attack Rating | Bobby's hunting rifle |
@@ -617,10 +617,10 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 | Liam's Glasses | Head | Mirrored Shades | 8 | +2 to Intelligence; -1 to Charisma; +10% Attack Rating | Liam Binet's glasses |
 | Lieutenant's Hat | Head | Mirrored Shades | 6 | +1 to Charisma; +15 to Life | a Minutemen lieutenant's hat |
 | Minutemen General's Hat | Head | Mirrored Shades | 14 | +2 to Charisma; 10% Less Damage from Humans | the general's tricorne |
-| Commando Helmet | Head | Mirrored Shades | 18 | +10% Attack Speed; +8 Armor Class | a commando's helmet |
-| Destroyer's Helmet | Head | Mirrored Shades | 20 | +1 to Charisma; +1 to Intelligence; +10 Armor Class | the Destroyer's helmet |
-| Mark 2 Synth Helmet | Head | Mirrored Shades | 16 | +1 to Agility; +1 to Perception; +10% to Sneak | a synth helmet |
-| Visionary's T-60c Helm | Head | Mirrored Shades | 30 | +10% Attack Speed; +2 to Intelligence; +12 Armor Class | the visionary's power armour helm |
+| Commando Helmet | Weapon | Night Vision Goggles | 18 | +10% Attack Speed; +8 Armor Class | a commando's helmet |
+| Destroyer's Helmet | Weapon | Night Vision Goggles | 20 | +1 to Charisma; +1 to Intelligence; +10 Armor Class | the Destroyer's helmet |
+| Mark 2 Synth Helmet | Weapon | Night Vision Goggles | 16 | +1 to Agility; +1 to Perception; +10% to Sneak | a synth helmet |
+| Visionary's T-60c Helm | Weapon | Night Vision Goggles | 30 | +10% Attack Speed; +2 to Intelligence; +12 Armor Class | the visionary's power armour helm |
 | Pip-Boy 3000 Mark IV | Hand | Pip Boy Medical Enhancer | 24 | +1 to all S.P.E.C.I.A.L.; +30% Attack Rating; 20% Better Chance of Getting Magic Items | the Sole Survivor's Pip-Boy |
 | Wedding Ring | Ring | Key Ring | 6 | +25 to Life; +1 to Charisma; Replenish Life +3 per 5 Seconds | the Sole Survivor's wedding ring |
 | Spouse's Wedding Ring | Ring | Key Ring | 12 | +35 to Life; All Resistances +8%; +1 to Luck | the ring taken from Vault 111 |
@@ -638,7 +638,7 @@ Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or 
 |---|---|---|---|---|---|
 | All Rise | Weapon | Super Sledge | 32 | +90% Enhanced Damage; Executioner's: +50% damage on targets below a third of their life; 20% Chance of Crushing Blow | a super sledge that passes sentence |
 | Perfect Storm | Weapon | Gatling Laser | 36 | Adds 30-60 Electrical Damage; Adds 20-40 Laser Damage; +20% Attack Speed | a Gatling plasma with a storm inside |
-| The Fixer | Weapon | Assault Rifle | 28 | +30% Damage to Humans; +40% Enhanced Damage; +20% to Sneak | a combat rifle for fixing problems |
+| The Fixer | Weapon | M-14 Rifle | 28 | +30% Damage to Humans; +40% Enhanced Damage; +20% to Sneak | a combat rifle for fixing problems |
 | Holy Fire | Weapon | Improved Flamer | 30 | Adds 30-50 Fire Damage; +50% Damage to Ghouls | a flamer that burns the Scorched |
 | The Dragon | Weapon | Hunting Rifle | 26 | +120% Enhanced Damage; -20% Attack Speed | a black powder rifle with a dragon's roar |
 | Cold Shoulder | Weapon | Minigun | 28 | 40% Chance to Slow Target; Adds 10-20 EMP Damage (robots only); +30% Enhanced Damage | a Gatling gun with a chill |

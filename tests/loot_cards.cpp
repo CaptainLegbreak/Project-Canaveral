@@ -2,14 +2,18 @@
 // colour, its base, item level and properties. A look at what drops, with the art that will show in the game.
 // Usage: loot_cards <Fallout 2 folder> <out.ppm> [item level, default 15] [seed] [count, default 12]
 //        [kind: any | weapon | armor | accessory | unique | bases (every accessory base's icon) | uniques (all, base icon over the unique's finish)]
+//        [Fallout Tactics core folder, for Canaveral's own items' pictures]
 #include "../src/falloutmap.h"
 #include "../src/font.h"
 #include "../src/frm.h"
+#include "../src/itemart.h"
 #include "../src/itemlook.h"
+#include "../src/ziparchive.h"
 #include "../src/loot.h"
 #include "../src/maprender.h"
 
 #include <cctype>
+#include <memory>
 #include <cstdio>
 #include <cstdlib>
 
@@ -33,6 +37,9 @@ int main(int argc, char** argv) {
     if (master->read("COLOR.PAL", &b)) parsePalette(b, &pal);
     Font font;
     if (!master->read("FONT1.FON", &b) || !parseFon(b, &font)) return 1;
+    // [Tactics core folder] after the kind: Canaveral's own items show their Tactics pictures (itemart.h).
+    std::string zerr;
+    std::unique_ptr<ZipArchive> tactics = argc > 7 ? ZipArchive::open(std::string(argv[7]) + "/spr-sprites_0.bos", &zerr) : nullptr;
     std::vector<std::string> inven;
     if (master->read("ART\\INVEN\\INVEN.LST", &b)) inven = parseList(b);
     // The pieces.
@@ -87,11 +94,19 @@ int main(int argc, char** argv) {
         // The inventory icon.
         const ItemProto* p = items.byPid(it.pid);
         int textX = x0 + 8;
-        if (p && p->inventoryFid >= 0 && size_t(p->inventoryFid & 0xFFF) < inven.size()) {
+        Frm f;
+        bool art = false;
+        if (p && !p->picture.empty() && tactics) {
+            const FrmFrame fr = toFalloutArt(tacticsItemPicture(*tactics, p->picture), pal, 90, 60);
+            if (fr.width > 0) f.directions[0].push_back(fr), art = true;
+        } else if (p && p->inventoryFid >= 0 && size_t(p->inventoryFid & 0xFFF) < inven.size()) {
             std::string name = inven[size_t(p->inventoryFid & 0xFFF)];
             for (char& c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
-            Frm f;
-            if (master->read("ART\\INVEN\\" + name, &b) && parseFrm(b, &f) && !f.directions[0].empty()) {
+            art = master->read("ART\\INVEN\\" + name, &b) && parseFrm(b, &f) && !f.directions[0].empty();
+        }
+        if (p && !art) std::printf("  no picture for %s\n", p->name.c_str());
+        {
+            if (art) {
                 const FrmFrame& fr = f.directions[0][0];
                 const Finish finish = finishFor(it);
                 auto icon = [&](int ix, int iy, const std::array<uint8_t, 256>& remap) {
