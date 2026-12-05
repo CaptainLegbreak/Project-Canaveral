@@ -64,6 +64,7 @@ ScriptWorld::ScriptWorld(DatArchive& dat, const FalloutMap& map, const MapConten
 ScriptWorld::~ScriptWorld() = default;
 
 WorldObject* ScriptWorld::objectAt(int handle) {
+    if (handle == kPlayer) return playerIndex_ >= 0 ? &objects_[size_t(playerIndex_)] : nullptr;
     const int i = handle - kFirstObject;
     return i >= 0 && size_t(i) < objects_.size() ? &objects_[size_t(i)] : nullptr;
 }
@@ -126,6 +127,44 @@ int ScriptWorld::enterMap() {
     for (auto& v : vms_)
         for (auto& u : v.second->vm->unhandled()) unhandled_[u.first] += 0;  // which ones, not how often
     return ran;
+}
+
+void ScriptWorld::addPlayer(int tile, int elevation, int32_t fid, const Special& special, const Skills& skills) {
+    WorldObject p;
+    p.object.pid = int32_t(1u << 24);
+    p.object.fid = fid;
+    p.object.tile = p.tile = tile;
+    p.elevation = p.object.elevation = elevation;
+    p.object.rotation = 2;
+    p.created = true;
+    objects_.push_back(p);
+    playerIndex_ = int(objects_.size()) - 1;
+    playerSpecial_ = special;
+    std::vector<uint8_t> b;
+    dialogue_ = std::make_unique<DialogueHost>(dat_, scriptNames_, special, skills);
+    dialogue_->started = false;
+}
+
+void ScriptWorld::walk(int handle, int tile) {
+    WorldObject* o = objectAt(handle);
+    if (!o || !HexGrid().validTile(tile) || tile == o->tile) return;
+    o->walkTo = tile;
+    o->path.clear();
+    o->pathAt = 0;
+    o->stepSize = o->stepTicks = 4;
+}
+
+std::vector<std::string> ScriptWorld::talk(int handle, std::function<int(const DialogueTurn&)> chooser,
+                                           std::vector<WorldEvent>* events) {
+    if (!dialogue_) dialogue_ = std::make_unique<DialogueHost>(dat_, scriptNames_, playerSpecial_, Skills(playerSpecial_));
+    dialogue_->chooser = std::move(chooser);
+    dialogue_->transcript.clear();
+    dialogue_->events.clear();
+    talking_ = true;
+    runProcedure(handle, "talk_p_proc");
+    talking_ = false;
+    if (events) *events = dialogue_->events;
+    return dialogue_->transcript;
 }
 
 int ScriptWorld::advance(int ticks) {
@@ -327,7 +366,9 @@ bool WorldHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue>& 
             *r = ScriptValue::integer(d(w_.rng_));
             return true;
         }
-        default: return false;
+        default:
+            // Conversations, stats, skills and the rest the dialogue host knows.
+            return w_.dialogue_ && w_.dialogue_->call(vm, op, a, r);
     }
 }
 

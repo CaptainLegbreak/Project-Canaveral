@@ -126,3 +126,6 @@ target_link_libraries(map_scripts canaveral_core)
 # A map living on its own, drawn frame by frame: town_preview <Fallout folder> <MAP> <out dir> [seconds] [WxH]
 add_executable(town_preview tests/town_preview.cpp)
 target_link_libraries(town_preview canaveral_core)
+# A first playable slice played by a script: slice_preview <Fallout folder> <MAP> <out dir> [Intelligence] [seconds after]
+add_executable(slice_preview tests/slice_preview.cpp)
+target_link_libraries(slice_preview canaveral_core)

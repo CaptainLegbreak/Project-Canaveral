@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <random>
@@ -20,6 +21,7 @@
 #include "falloutmap.h"
 #include "level.h"
 #include "mapobjects.h"
+#include "dialogue.h"
 #include "scriptvm.h"
 
 namespace canaveral {
@@ -65,10 +67,21 @@ public:
     bool use(int object);
     int64_t gameTime() const { return time_; }
 
+    // Puts the player on the map at `tile`, drawn with critter art `fid`; scripts see it as dude_obj (handle kPlayer).
+    void addPlayer(int tile, int elevation, int32_t fid, const Special& special, const Skills& skills);
+    // Starts a walk (the player's or a critter's), around walls; it happens as game time passes.
+    void walk(int object, int tile);
+    // Talks to an object with a talk_p_proc: the conversation runs from its script, `chooser` picking the player's
+    // answers. Returns what was said (empty when it has nothing to say), and its effects on the world.
+    std::vector<std::string> talk(int object, std::function<int(const DialogueTurn&)> chooser,
+                                  std::vector<WorldEvent>* events = nullptr);
+
     // Runs one procedure of one object's script (use_p_proc, talk_p_proc, ...); false if it has none or fails.
     bool runProcedure(int object, const std::string& procedure);
 
     std::vector<WorldObject>& objects() { return objects_; }
+    // An object by handle (kPlayer, or kFirstObject + index); null if none. Valid until objects are added.
+    WorldObject* object(int handle) { return objectAt(handle); }
     const std::vector<std::string>& errors() const { return errors_; }
     const std::vector<WorldTimer>& timers() const { return timers_; }
     const std::vector<std::string>& messages() const { return messages_; }
@@ -95,6 +108,10 @@ private:
     std::map<uint16_t, int> unhandled_;
     std::map<std::string, std::pair<IntScript, std::vector<uint8_t>>> cache_;
     std::mt19937 rng_{2241};
+    int playerIndex_ = -1;
+    Special playerSpecial_;
+    std::unique_ptr<DialogueHost> dialogue_;  // conversations, stats and skills
+    bool talking_ = false;
     Level level_;
     std::set<std::string> missing_;
     int64_t time_ = 0;       // game ticks since arrival, from the morning of the first day
