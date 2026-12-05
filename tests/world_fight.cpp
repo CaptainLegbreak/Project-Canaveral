@@ -1,0 +1,178 @@
+// The slice's fights: the player arrives on a living map and its critters join the fight simulation where they stand,
+// with their own prototypes' stats and AI packets. Animals, insects and robots are wildlife (hostile); people keep to
+// themselves unless a fight finds them. The player carries a weapon from the install and fights with the same rules.
+// Drawn five times a second around the player with the critters' own animations; frames checked for missing art.
+// Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds]
+#include "../src/aipackets.h"
+#include "../src/font.h"
+#include "../src/loadout.h"
+#include "../src/maprender.h"
+#include "../src/roofs.h"
+#include "../src/scriptworld.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+
+using namespace canaveral;
+
+static std::unique_ptr<DatArchive> openEither(const std::string& dir, const char* a, const char* b) {
+    auto d = DatArchive::open(dir + "/" + a);
+    return d ? std::move(d) : DatArchive::open(dir + "/" + b);
+}
+
+int main(int argc, char** argv) {
+    if (argc < 4) return 2;
+    auto master = openEither(argv[1], "MASTER.DAT", "master.dat");
+    auto critterDat = openEither(argv[1], "CRITTER.DAT", "critter.dat");
+    if (!master || !critterDat) return 1;
+    const std::string weaponName = argc > 4 ? argv[4] : "Spear";
+    const int seconds = argc > 5 ? std::atoi(argv[5]) : 60;
+    std::vector<uint8_t> b;
+    FalloutMap map;
+    MapContents contents;
+    ProtoKinds kinds(master.get());
+    if (!master->read(std::string("MAPS\\") + argv[2], &b) || !parseMapTiles(b, &map) || !parseMapContents(b, map, kinds, &contents))
+        return 1;
+    const int e = map.entranceElevation;
+    HexGrid g;
+    ScriptWorld world(*master, map, contents);
+    world.enterMap();
+    const Level level = buildLevel(map, contents);
+    ItemLibrary items;
+    items.load(*master);
+    CritterLibrary crits;
+    crits.load(*master);
+    AiPacketLibrary packets;
+    packets.load(*master);
+    std::map<int32_t, const CritterProto*> byPid;
+    for (const CritterProto& c : crits.critters()) byPid[c.pid] = &c;
+
+    // The hero.
+    int32_t heroFid = -1;
+    if (critterDat->read("ART\\CRITTERS\\CRITTERS.LST", &b)) {
+        const auto names = parseList(b);
+        for (const char* want : {"hmwarr", "hmjmps"})
+            for (size_t i = 0; i < names.size() && heroFid < 0; ++i)
+                if (names[i].compare(0, 6, want) == 0) heroFid = int32_t((1u << 24) | uint32_t(i));
+    }
+    Factions f = Factions::canaveralDefaults();
+    Skirmish s(level.elevations[e], f, 7);
+    s.setBarks(&packets);
+    Critter hero;
+    hero.name = "Chosen One";
+    hero.faction = f.find("Player");
+    hero.tile = map.entranceTile;
+    hero.special[Stat::Strength] = 7;
+    hero.special[Stat::Agility] = 7;
+    hero.special[Stat::Endurance] = 6;
+    hero.maxHitPoints = hero.hitPoints = derive(hero.special).hitPoints + 3 * hitPointsPerLevel(hero.special);  // level 4
+    hero.armorClass = hero.special[Stat::Agility];
+    if (const ItemProto* w = items.byName(weaponName)) {
+        hero.weapon = weaponFrom(*w);
+        hero.weaponArt = w->weapon.animation;
+    }
+    hero.skillBonus = 40;
+    hero.fid = heroFid & 0xFFF;
+    hero.packet.fleeAtHealthPercent = 0;
+    hero.packet.fleesWhenOutmatched = false;
+    hero.packet.callsForHelp = false;
+    hero.packet.preferredRange = hero.weapon.range;
+    hero.stimpaks = 2;
+    if (const ItemProto* st = items.byName("Healing Powder")) hero.stimpak = st->drug;
+    hero.packet.stimpakAtHealthPercent = 40;
+    s.add(hero);
+    // The map's critters on this elevation, where the world has them.
+    int added = 0;
+    for (const WorldObject& o : world.objects()) {
+        if (pidType(o.object.pid) != ObjType::Critter || o.elevation != e || o.destroyed || !o.visible || o.created) continue;
+        auto it = byPid.find(o.object.pid);
+        if (it == byPid.end()) continue;
+        Critter c = critterFrom(*it->second, CombatTuning{});
+        c.tile = o.tile;
+        c.facing = static_cast<HexDir>(std::clamp(o.object.rotation, 0, 5));
+        c.faction = it->second->bodyType == 0 ? f.find("Settlers") : f.find("Wildlife");
+        if (const FalloutAiPacket* fp = packets.byNumber(it->second->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
+        c.falloutPacket = it->second->aiPacket;
+        c.packet.callsForHelp = it->second->bodyType == 0;  // ants don't shout
+        c.packet.usesGrenades = c.packet.usesChems = false;
+        c.packet.stimpakAtHealthPercent = 0;
+        c.wanderRadius = 3;
+        s.add(c);
+        ++added;
+    }
+    // People and the player get along here.
+    f.setStance(f.find("Player"), f.find("Settlers"), Stance::Friendly);
+
+    MapRenderer r(master.get(), critterDat.get());
+    RenderOptions opt;
+    const int W = 640, H = 380;
+    ScreenPos cam = g.centerOnScreen(g.posOf(map.entranceTile));
+    MapContents scene = contents;
+    auto& objs = scene.objects[e];
+    objs.erase(std::remove_if(objs.begin(), objs.end(), [](const MapObject& o) { return pidType(o.pid) == ObjType::Critter; }),
+               objs.end());
+    const size_t base = objs.size();
+    int frames = 0, missing = 0;
+    float quiet = 0;
+    for (int tick = 0; tick < 25 * seconds; ++tick) {
+        s.step();
+        // Ends three seconds after the last side falls, the hero does, or nobody is fighting any more.
+        bool fighting = false;
+        for (const Critter& c : s.critters())
+            fighting |= c.alive() && !c.escaped() && c.meter.state() == Awareness::Alerted && c.target >= 0 &&
+                        s.critters()[size_t(c.target)].alive();
+        if (s.sidesStanding() <= 1 || !s.critters()[0].alive() || (!fighting && tick > 25 * 5)) quiet += Skirmish::kTick;
+        else quiet = 0;
+        if (quiet > 3.0f) break;
+        if (tick % 5) continue;
+        const Critter& me = s.critters()[0];
+        const ScreenPos hp = g.centerOnScreen(g.posOf(me.tile));
+        cam.x += (hp.x - cam.x) / 3;
+        cam.y += (hp.y - cam.y) / 3;
+        objs.resize(base);
+        for (const Critter& c : s.critters()) {
+            if (c.escaped() || c.fid < 0) continue;
+            MapObject o;
+            o.tile = c.tile;
+            o.pid = int32_t(1u << 24);
+            o.rotation = int(c.facing);
+            const int weapon = (c.animation <= 1 || (c.animation >= 38 && c.animation <= 47)) ? c.weaponArt : 0;
+            int anim = c.animation;
+            // The hero's spear thrusts instead of punching.
+            if (anim == 16 && c.weaponArt > 0 && c.weaponArt < 5) anim = 41;
+            o.fid = int32_t((1u << 24) | (uint32_t(anim) << 16) | (uint32_t(anim == 41 ? c.weaponArt : weapon) << 12) |
+                            uint32_t(c.fid & 0xFFF));
+            if (const Frm* art = r.objectArt(o.fid)) {
+                const int count = int(art->directions[o.rotation].size());
+                const int fps = art->fps > 0 ? art->fps : 10;
+                int frame = int(c.animationTime * fps);
+                frame = c.animation == 1 ? frame % std::max(1, count) : std::min(frame, count - 1);
+                o.frame = frame;
+            }
+            if (c.stepLeft > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {
+                const ScreenPos a = g.centerOnScreen(g.posOf(c.fromTile)), bb = g.centerOnScreen(g.posOf(c.tile));
+                const float k = c.stepLeft / c.secondsPerHex;
+                o.x = int((a.x - bb.x) * k);
+                o.y = int((a.y - bb.y) * k);
+            }
+            objs.push_back(o);
+        }
+        opt.hiddenRoofs = hiddenRoofs(map, e, me.tile);
+        opt.eggTile = me.tile;
+        opt.protos = &kinds;
+        opt.view = {cam.x - W / 2, cam.y - H / 2, W, H};
+        Image img = r.render(map, scene, e, opt);
+        missing += r.missingArt();
+        char name[512];
+        std::snprintf(name, sizeof name, "%s/w%04d.ppm", argv[3], frames++);
+        writePpm(img, name);
+    }
+    for (const auto& ev : s.log()) std::printf("  %6.2f %s\n", ev.time, ev.text.c_str());
+    std::printf("%s: %d of the map's critters in the fight; the Chosen One %s with %d of %d hit points; %d frames, %d "
+                "objects without art\n",
+                argv[2], added, s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
+                s.critters()[0].maxHitPoints, frames, missing);
+    return 0;
+}

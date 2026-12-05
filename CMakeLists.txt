@@ -129,3 +129,6 @@ target_link_libraries(town_preview canaveral_core)
 # A first playable slice played by a script: slice_preview <Fallout folder> <MAP> <out dir> [Intelligence] [seconds after]
 add_executable(slice_preview tests/slice_preview.cpp)
 target_link_libraries(slice_preview canaveral_core)
+# The player fights a living map's own critters: world_fight <Fallout folder> <MAP> <out dir> [weapon] [seconds]
+add_executable(world_fight tests/world_fight.cpp)
+target_link_libraries(world_fight canaveral_core)
