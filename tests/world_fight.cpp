@@ -2,7 +2,8 @@
 // with their own prototypes' stats and AI packets. Animals, insects and robots are wildlife (hostile); people keep to
 // themselves unless a fight finds them. The player carries a weapon from the install and fights with the same rules.
 // Drawn five times a second around the player with the critters' own animations; frames checked for missing art.
-// Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds]
+// Usage: world_fight <Fallout folder> <MAP> <out dir> [weapon name, default Spear] [seconds] [sneak] [ambient light]
+// "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
 #include "../src/font.h"
 #include "../src/loadout.h"
@@ -29,6 +30,8 @@ int main(int argc, char** argv) {
     if (!master || !critterDat) return 1;
     const std::string weaponName = argc > 4 ? argv[4] : "Spear";
     const int seconds = argc > 5 ? std::atoi(argv[5]) : 60;
+    const bool sneak = argc > 6 && std::string(argv[6]) == "sneak";
+    const int ambient = argc > 7 ? std::atoi(argv[7]) : kLightMax;
     std::vector<uint8_t> b;
     FalloutMap map;
     MapContents contents;
@@ -82,7 +85,29 @@ int main(int argc, char** argv) {
     hero.stimpaks = 2;
     if (const ItemProto* st = items.byName("Healing Powder")) hero.stimpak = st->drug;
     hero.packet.stimpakAtHealthPercent = 40;
+    int goal = -1;
+    if (sneak) {
+        hero.sneaking = true;
+        hero.sneakBonus = 80 - baseSkill(Skill::Sneak, hero.special);
+        // The far end: the walkable hex farthest from the entrance by walking, within 70 steps.
+        std::vector<int> dist(g.tileCount(), -1);
+        std::vector<int> q{map.entranceTile};
+        dist[map.entranceTile] = 0;
+        for (size_t k = 0; k < q.size(); ++k)
+            for (int dd = 0; dd < kHexDirCount; ++dd) {
+                const HexPos p = g.neighbor(g.posOf(q[k]), static_cast<HexDir>(dd));
+                if (!g.contains(p)) continue;
+                const int n = g.tileOf(p);
+                if (dist[n] >= 0 || (level.elevations[e].block[n] & kBlockMove) || dist[q[k]] >= 70) continue;
+                dist[n] = dist[q[k]] + 1;
+                q.push_back(n);
+                if (goal < 0 || dist[n] > dist[goal]) goal = n;
+            }
+        hero.goal = goal;
+    }
     s.add(hero);
+    const LightMap light = computeLights(contents, e, &level.elevations[e], ambient);
+    s.setLight(&light);
     // The map's critters on this elevation, where the world has them.
     int added = 0;
     for (const WorldObject& o : world.objects()) {
@@ -123,7 +148,9 @@ int main(int argc, char** argv) {
         for (const Critter& c : s.critters())
             fighting |= c.alive() && !c.escaped() && c.meter.state() == Awareness::Alerted && c.target >= 0 &&
                         s.critters()[size_t(c.target)].alive();
-        if (s.sidesStanding() <= 1 || !s.critters()[0].alive() || (!fighting && tick > 25 * 5)) quiet += Skirmish::kTick;
+        const bool arrived = sneak && s.critters()[0].tile == goal;
+        if (s.sidesStanding() <= 1 || !s.critters()[0].alive() || arrived || (!fighting && !sneak && tick > 25 * 5))
+            quiet += Skirmish::kTick;
         else quiet = 0;
         if (quiet > 3.0f) break;
         if (tick % 5) continue;
@@ -163,6 +190,7 @@ int main(int argc, char** argv) {
         opt.eggTile = me.tile;
         opt.protos = &kinds;
         opt.view = {cam.x - W / 2, cam.y - H / 2, W, H};
+        opt.light = &light;
         Image img = r.render(map, scene, e, opt);
         missing += r.missingArt();
         char name[512];
@@ -170,9 +198,15 @@ int main(int argc, char** argv) {
         writePpm(img, name);
     }
     for (const auto& ev : s.log()) std::printf("  %6.2f %s\n", ev.time, ev.text.c_str());
-    std::printf("%s: %d of the map's critters in the fight; the Chosen One %s with %d of %d hit points; %d frames, %d "
-                "objects without art\n",
+    int suspicious = 0, alerted = 0;
+    for (size_t k = 1; k < s.critters().size(); ++k) {
+        suspicious += s.critters()[k].meter.state() == Awareness::Suspicious;
+        alerted += s.critters()[k].meter.state() == Awareness::Alerted;
+    }
+    std::printf("%s: %d of the map's critters in the fight; the Chosen One %s with %d of %d hit points%s; at the end %d "
+                "critters suspicious, %d alerted; %d frames, %d objects without art\n",
                 argv[2], added, s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
-                s.critters()[0].maxHitPoints, frames, missing);
+                s.critters()[0].maxHitPoints, sneak ? (s.critters()[0].tile == goal ? ", at the far end" : ", short of the far end") : "",
+                suspicious, alerted, frames, missing);
     return 0;
 }

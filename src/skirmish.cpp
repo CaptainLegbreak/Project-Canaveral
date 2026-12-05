@@ -323,6 +323,11 @@ void Skirmish::act(int i) {
     s.hasGrenade = me.grenades > 0;
     if (hasTarget && s.targetDistance <= 2) s.allyInBlast = true;  // itself
     s.calledForHelp = me.calledForHelp;
+    // The player heading somewhere keeps going unless something has drawn blood.
+    if (me.goal >= 0 && me.tile != me.goal && me.damageTaken == 0) {
+        stepToward(i, me.goal, false);
+        return;
+    }
     const AiDecision d = decide(me.packet, s);
     if (d.mode == AiMode::Flee) {
         // Out of everyone's reach: it gets away and leaves the fight.

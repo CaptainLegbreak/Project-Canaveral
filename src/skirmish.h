@@ -52,6 +52,7 @@ struct Critter {
     int falloutPacket = -1;  // its Fallout AI packet's number, for its shouted lines
     Modifiers mods;         // its traits and perks (perks.h)
     bool sneaking = false;
+    int goal = -1;          // the player's destination: walks there (sneaking or not) and fights only once hurt
     int sneakBonus = 0;     // trained Sneak on top of SPECIAL
     int stimpaks = 0, grenades = 0, chems = 0;
     // What those are (the defaults are Fallout 2's Stimpak, Buffout and Frag Grenade; loadout.h fills them from the
