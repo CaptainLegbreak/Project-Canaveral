@@ -9,6 +9,8 @@
 namespace canaveral {
 
 constexpr int64_t kMorning = 8 * 60 * 600;  // the first day starts at 8:00 (game ticks)
+constexpr int kTicksPerWalkStep = 4;        // a hex every 0.4 s walking,
+constexpr int kTicksPerRunStep = 2;         // every 0.2 s running
 
 class WorldHost : public ScriptHost {
 public:
@@ -137,6 +139,26 @@ int ScriptWorld::advance(int ticks) {
             fixedParam_ = timers_[k].param;
             ran += runProcedure(timers_[k].object, "timed_event_p_proc");
         }
+        // Walks: a hex at a time toward the target, around walls when the level says where they are.
+        for (WorldObject& o : objects_) {
+            if (o.walkTo < 0 || o.destroyed) continue;
+            o.stepTicks -= int(step);
+            while (o.stepTicks <= 0 && o.walkTo >= 0) {
+                HexGrid g;
+                if (o.tile == o.walkTo || !g.validTile(o.tile)) {
+                    o.walkTo = -1;
+                    break;
+                }
+                const HexPos next = g.neighbor(g.posOf(o.tile), g.direction(g.posOf(o.tile), g.posOf(o.walkTo)));
+                if (!g.contains(next)) {
+                    o.walkTo = -1;
+                    break;
+                }
+                o.tile = g.tileOf(next);
+                o.stepTicks += o.stepSize;
+                if (o.tile == o.walkTo) o.walkTo = -1;
+            }
+        }
         // Heartbeats.
         for (size_t i = 0; i < objects_.size(); ++i) {
             const WorldObject& o = objects_[i];
@@ -237,10 +259,13 @@ bool WorldHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue>& 
         case 0x80CE:    // animate_move_obj_to_tile(obj, tile, flags)
         case 0x8113:    // reg_anim_obj_move_to_tile(obj, tile, delay)
         case 0x8114:    // reg_anim_obj_run_to_tile(obj, tile, delay)
-            // Walking isn't animated here yet: the critter is simply there, as if the walk had finished.
-            if (WorldObject* o = obj(0); o && HexGrid().validTile(n(1))) o->tile = n(1);
+            // The critter starts walking there; game time moves it a hex at a time, and it is busy until it arrives.
+            if (WorldObject* o = obj(0); o && HexGrid().validTile(n(1)) && n(1) != o->tile) {
+                o->walkTo = n(1);
+                o->stepSize = o->stepTicks = op == 0x8114 ? kTicksPerRunStep : kTicksPerWalkStep;
+            }
             return true;
-        case 0x80E7: *r = ScriptValue::integer(0); return true;  // anim_busy: never, walks finish at once
+        case 0x80E7: *r = ScriptValue::integer(obj(0) && obj(0)->walkTo >= 0); return true;  // anim_busy
         case 0x80B6:  // move_to(obj, tile, elevation)
             if (WorldObject* o = obj(0)) {
                 o->tile = n(1);

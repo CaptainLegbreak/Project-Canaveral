@@ -28,6 +28,9 @@ struct WorldObject {
     int tile = -1, elevation = 0;
     bool visible = true, open = false, locked = false, destroyed = false, created = false;
     int scriptIndex = -1;   // line in scripts.lst, or -1
+    int walkTo = -1;        // where a scripted walk is taking it (-1: standing)
+    int stepTicks = 0;      // game ticks until its next step
+    int stepSize = 4;       // game ticks a step takes (walking or running)
     std::vector<int32_t> localVars;
 };
 
