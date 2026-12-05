@@ -19,12 +19,30 @@ static std::string props(const std::vector<ItemProperty>& ps) {
 
 static std::string slots(int s) {
     if (s == kAnySlot) return "any";
+    std::vector<std::string> parts;
+    if ((s & kWeapon) == kWeapon) parts.push_back("weapons");
+    else if (s & kMelee) parts.push_back("melee");
+    else if (s & kRanged) parts.push_back("ranged");
+    if (s & kArmor) parts.push_back("armour");
+    if ((s & kAccessory) == kAccessory) parts.push_back("accessories");
+    else
+        for (int b : {kHead, kNeck, kWrist, kFeet, kCharm})
+            if (s & b) parts.push_back(slotName(b));
     std::string out;
-    if ((s & kWeapon) == kWeapon) out = "weapons";
-    else if (s & kMelee) out = "melee";
-    else if (s & kRanged) out = "ranged";
-    if (s & kArmor) out += out.empty() ? "armour" : ", armour";
+    for (const std::string& p : parts) out += (out.empty() ? "" : ", ") + p;
     return out;
+}
+
+// What a unique is worn as, from its base's name (the catalogue has no install to look the prototype up in).
+static std::string kindOf(const std::string& base) {
+    auto has = [&](const char* k) { return base.find(k) != std::string::npos; };
+    if (has("Shades")) return "Head";
+    if (has("Tags") || has("Locket") || has("Necklace")) return "Neck";
+    if (has("Watch")) return "Wrist";
+    if (has("Boots")) return "Feet";
+    if (has("Badge")) return "Charm";
+    if (has("Armor") || has("Robe") || has("Jacket")) return "Armour";
+    return "Weapon";
 }
 
 int main() {
@@ -32,7 +50,9 @@ int main() {
     std::printf("Generated from `canaveral/src/lootdata.cpp` by `loot_catalog`; the rules are in `canaveral/src/loot.h`.\n\n");
     std::printf("Qualities, as Diablo II's: **Normal** (white), **Magic** (blue: a prefix and/or a suffix), **Rare** (yellow: 3-6 "
                 "affixes and a made-up name), **Legendary** (orange: one Fallout 4 / 76 starred effect and 1-3 affixes), "
-                "**Unique** (gold: a named piece from the series with fixed powers). An affix appears only on drops from monsters "
+                "**Unique** (gold: a named piece from the series with fixed powers). Weapons, armour and five accessory slots drop: "
+                "Head (hats and glasses), Neck, Wrist, Feet and Charm, on Fallout 2's own items; accessories are Magic, Rare or "
+                "Unique, as Diablo II's jewellery is. An affix appears only on drops from monsters "
                 "of its level or deeper; each item takes one affix per family.\n\n");
     // Affixes by family.
     std::map<int, std::vector<const Affix*>> families;
@@ -63,11 +83,11 @@ int main() {
     const char* order[] = {"Fallout", "Fallout 2", "Fallout 3", "New Vegas", "Fallout 4", "Fallout 76"};
     std::printf("## Uniques (%zu)\n\n", uniqueList().size());
     for (const char* game : order) {
-        std::printf("### From %s\n\n| Unique | Built on | Level | Powers | What it is |\n|---|---|---|---|---|\n", game);
+        std::printf("### From %s\n\n| Unique | Slot | Built on | Level | Powers | What it is |\n|---|---|---|---|---|---|\n", game);
         for (const UniqueItem& u : uniqueList())
             if (u.source == game)
-                std::printf("| %s | %s | %d | %s | %s |\n", u.name.c_str(), u.base.c_str(), u.level, props(u.properties).c_str(),
-                            u.lore.c_str());
+                std::printf("| %s | %s | %s | %d | %s | %s |\n", u.name.c_str(), kindOf(u.base).c_str(), u.base.c_str(), u.level,
+                            props(u.properties).c_str(), u.lore.c_str());
         std::printf("\n");
     }
     return 0;

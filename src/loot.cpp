@@ -17,12 +17,22 @@ const char* kRareRanged[] = {"Spitter", "Thunder", "Whisper", "Kiss", "Bark", "S
                              "Bolt", "Shot", "Repeater", "Sermon", "Verdict", "Cannon"};
 const char* kRareMelee[] = {"Fang", "Bite", "Edge", "Sting", "Hammer", "Tooth", "Claw", "Mauler", "Splitter",
                             "Knuckle", "Cleaver", "Breaker", "Spike", "Rend"};
+const char* kRareTrinket[] = {"Charm", "Eye", "Band", "Token", "Knot", "Mark", "Sigil", "Loop", "Chain", "Tag",
+                              "Ward", "Keepsake"};
 const char* kRareArmor[] = {"Hide", "Shell", "Coat", "Carapace", "Shroud", "Plate", "Mantle", "Skin", "Ward", "Husk",
                             "Wrap", "Bulwark", "Cuirass", "Duster"};
 
 // Bases only a unique is built on, and things that aren't loot.
 bool lootable(const ItemProto& p) {
     if (p.hidden()) return false;
+    if (const int acc = LootTable::accessorySlot(p)) {
+        // The named ones (Blondie's Dog Tags, Anna's Gold Locket, Cornelius' Gold Watch) only come as uniques.
+        static const char* kPlain[] = {"Mirrored Shades", "Dog Tags", "Gold Locket", "Necklace", "Watch", "Rubber Boots",
+                                       "Sheriff's Badge", "COC Badge"};
+        for (const char* n : kPlain)
+            if (p.name == n) return acc != 0;
+        return false;
+    }
     if (p.kind == ItemKind::Armor) return p.name != "Bridgekeeper's Robes";
     if (p.kind != ItemKind::Weapon) return false;
     if (p.weapon.ammoCapacity == 0 && p.weapon.range1 > 2) return false;  // thrown: grenades, rocks, flares, molotovs
@@ -37,12 +47,14 @@ bool lootable(const ItemProto& p) {
 }
 
 int baseLevel(const ItemProto& p) {
+    if (LootTable::accessorySlot(p)) return 1;  // trinkets drop at every level; their affixes carry the level
     if (p.kind == ItemKind::Armor)
         return std::clamp((p.armor.armorClass + 2 * p.armor.threshold[0] + p.armor.resistance[0] / 5) / 5, 1, 40);
     return std::clamp((p.weapon.minDamage + p.weapon.maxDamage) / 6, 1, 40);
 }
 
 int slotOf(const ItemProto& p) {
+    if (const int acc = LootTable::accessorySlot(p)) return acc;
     if (p.kind == ItemKind::Armor) return kArmor;
     return p.weapon.range1 > 2 ? kRanged : kMelee;
 }
@@ -176,6 +188,32 @@ ItemProperty rolled(const Affix& a, std::mt19937& rng) {
 
 }  // namespace
 
+int LootTable::accessorySlot(const ItemProto& p) {
+    if (p.kind == ItemKind::Weapon || p.kind == ItemKind::Armor) return 0;
+    const std::string& n = p.name;
+    auto has = [&](const char* k) { return n.find(k) != std::string::npos; };
+    if (has("Shades") || has("Glasses") || has("Hat") || has("Helmet")) return kHead;
+    if (has("Dog Tags") || has("Locket") || has("Necklace")) return kNeck;
+    if (has("Watch")) return kWrist;
+    if (has("Boots")) return kFeet;
+    if (has("Badge")) return n == "Stables ID Badge" ? 0 : kCharm;
+    return 0;
+}
+
+const char* slotName(int slot) {
+    switch (slot) {
+        case kMelee: return "Melee";
+        case kRanged: return "Ranged";
+        case kArmor: return "Armour";
+        case kHead: return "Head";
+        case kNeck: return "Neck";
+        case kWrist: return "Wrist";
+        case kFeet: return "Feet";
+        case kCharm: return "Charm";
+    }
+    return "";
+}
+
 const char* qualityName(Quality q) {
     switch (q) {
         case Quality::Normal: return "Normal";
@@ -219,8 +257,12 @@ void LootTable::load(const ItemLibrary& items) {
     items_ = &items;
     weapons_.clear();
     armors_.clear();
-    for (const ItemProto& p : items.items())
-        if (lootable(p)) (p.kind == ItemKind::Armor ? armors_ : weapons_).push_back(&p);
+    accessories_.clear();
+    for (const ItemProto& p : items.items()) {
+        if (!lootable(p)) continue;
+        if (accessorySlot(p)) accessories_.push_back(&p);
+        else (p.kind == ItemKind::Armor ? armors_ : weapons_).push_back(&p);
+    }
 }
 
 Quality LootTable::rollQuality(int itemLevel, int magicFind, std::mt19937& rng) {
@@ -246,10 +288,14 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
     it.pid = base.pid;
     it.armor = base.kind == ItemKind::Armor;
     it.base = base.name;
+    const int slot = slotOf(base);
+    it.slot = slot;
+    // Trinkets are Magic, Rare or Unique, as Diablo II's jewellery is: a legendary roll becomes a rare.
+    if (quality == Quality::Legendary && (slot & kAccessory)) quality = Quality::Rare;
+    if (quality == Quality::Normal && (slot & kAccessory)) quality = Quality::Magic;  // never a plain trinket
     it.quality = quality;
     it.itemLevel = std::max(1, itemLevel);
     it.name = base.name;
-    const int slot = slotOf(base);
     std::vector<int> families;
     auto add = [&](bool prefix) -> const Affix* {
         std::vector<const Affix*> c;
@@ -291,7 +337,8 @@ LootItem LootTable::make(const ItemProto& base, Quality quality, int itemLevel, 
                 if (add(pre)) (pre ? prefixes : suffixes)++;
             }
             const char* first = pick(kRareFirst, std::size(kRareFirst), rng);
-            const char* second = slot == kArmor   ? pick(kRareArmor, std::size(kRareArmor), rng)
+            const char* second = (slot & kAccessory) ? pick(kRareTrinket, std::size(kRareTrinket), rng)
+                                 : slot == kArmor   ? pick(kRareArmor, std::size(kRareArmor), rng)
                                  : slot == kRanged ? pick(kRareRanged, std::size(kRareRanged), rng)
                                                    : pick(kRareMelee, std::size(kRareMelee), rng);
             it.name = std::string(first) + " " + second;
@@ -325,6 +372,7 @@ LootItem LootTable::unique(const std::string& name) const {
                 LootItem it;
                 it.pid = base->pid;
                 it.armor = base->kind == ItemKind::Armor;
+                it.slot = slotOf(*base);
                 it.base = base->name;
                 it.quality = Quality::Unique;
                 it.itemLevel = u.level;
@@ -335,19 +383,30 @@ LootItem LootTable::unique(const std::string& name) const {
     return LootItem{};
 }
 
-LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid, int armorPercent) const {
+LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid, int armorPercent,
+                         int accessoryPercent) const {
     const int lvl = std::max(1, itemLevel);
     Quality q = rollQuality(lvl, magicFind, rng);
     const ItemProto* forced = pid >= 0 && items_ ? items_->byPid(pid) : nullptr;
-    const bool armor = forced ? forced->kind == ItemKind::Armor
-                              : std::uniform_int_distribution<int>(1, 100)(rng) <= armorPercent && !armors_.empty();
+    // Weapon, armour or accessory.
+    int kind = 0;  // 0 weapon, 1 armour, 2 accessory
+    if (forced) {
+        kind = accessorySlot(*forced) ? 2 : forced->kind == ItemKind::Armor ? 1 : 0;
+    } else {
+        const int r = std::uniform_int_distribution<int>(1, 100)(rng);
+        if (r <= accessoryPercent && !accessories_.empty()) kind = 2;
+        else if (r <= accessoryPercent + armorPercent && !armors_.empty()) kind = 1;
+    }
+    const bool armor = kind == 1;
     if (q == Quality::Unique && items_) {
         // A unique this level can drop, of the kind rolled (and of the forced base, if any).
         std::vector<const UniqueItem*> can;
         for (const UniqueItem& u : uniqueList()) {
             if (u.level > lvl) continue;
             const ItemProto* b = items_->byName(u.base);
-            if (!b || (b->kind == ItemKind::Armor) != armor || (forced && b != forced)) continue;
+            if (!b || (forced && b != forced)) continue;
+            const int bk = accessorySlot(*b) ? 2 : b->kind == ItemKind::Armor ? 1 : 0;
+            if (bk != kind) continue;
             can.push_back(&u);
         }
         if (!can.empty()) return unique(can[std::uniform_int_distribution<size_t>(0, can.size() - 1)(rng)]->name);
@@ -356,7 +415,7 @@ LootItem LootTable::roll(int itemLevel, int magicFind, std::mt19937& rng, int32_
     const ItemProto* base = forced;
     if (!base) {
         // Pieces up to a little above the level, the ones near it more often.
-        const auto& pool = armor ? armors_ : weapons_;
+        const auto& pool = kind == 2 ? accessories_ : armor ? armors_ : weapons_;
         std::vector<const ItemProto*> can;
         std::vector<int> w;
         for (const ItemProto* p : pool) {
@@ -419,6 +478,27 @@ void applyArmorLoot(const LootItem& item, int baseArmorClass, Critter* c) {
     const int run = item.value(P::FasterRun);
     if (run != 0) c->secondsPerHex /= std::max(0.25f, 1.0f + run / 100.0f);
     c->sneakBonus += item.value(P::Sneak);
+}
+
+void applyAccessoryLoot(const LootItem& item, Critter* c) {
+    LootItem wearer = item;
+    wearer.properties.clear();
+    for (const ItemProperty& p : item.properties) {
+        switch (p.property) {
+            case P::AttackRating: case P::AddedDamage: case P::LifeLeech: case P::CriticalChance: case P::FireDamage:
+            case P::ElectricalDamage: case P::PlasmaDamage: case P::LaserDamage: case P::EmpDamage: case P::PoisonDamage:
+            case P::Slow: case P::DeadlyStrike: case P::Fear: case P::EnhancedDamage: case P::WeaponSkill:
+            case P::VsHumans: case P::VsMutants: case P::VsGhouls: case P::VsRobots: case P::VsAnimals: case P::VsInsects:
+            case P::VsAliens:
+                c->weapon.loot.add(p.property, p.min, p.max);
+                break;
+            case P::AttackSpeed:
+                c->weapon.secondsPerAttack /= std::max(0.25f, 1.0f + p.min / 100.0f);
+                break;
+            default: wearer.properties.push_back(p); break;
+        }
+    }
+    applyArmorLoot(wearer, 0, c);
 }
 
 int magicFindFromLuck(int luck) { return std::max(0, luck - 5) * 5; }

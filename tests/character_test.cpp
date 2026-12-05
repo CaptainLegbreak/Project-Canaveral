@@ -108,6 +108,23 @@ int main() {
         CHECK(f2.weapon.loot[Property::EnhancedDamage] == 150 && f2.weapon.quality == "Magic" && f2.maxHitPoints == c.maxHitPoints() + 10);
         CHECK(f2.inventory.count(1) == 1);  // the plain pistol stays in the pack
     }
+    // Accessories: the best one for each slot goes on, and its life and attack rating count in a fight.
+    {
+        LootItem tags;
+        tags.pid = 9;
+        tags.slot = kNeck;
+        tags.quality = Quality::Rare;
+        tags.name = "Ash Tag";
+        tags.properties = {{Property::Life, 30, 30}, {Property::AttackRating, 20, 20}};
+        LootItem plain = tags;
+        plain.quality = Quality::Magic;
+        plain.properties = {{Property::Life, 5, 5}};
+        c.take(plain);
+        c.take(tags);
+        CHECK(c.wearBestAccessories() == 1 && c.accessoryIn(kNeck) == int(c.gear().size()) - 1);
+        const Critter f3 = c.fighting(items);
+        CHECK(f3.maxHitPoints == c.maxHitPoints() + 10 + 30 && f3.weapon.loot[Property::AttackRating] == 20);
+    }
     if (failures) return 1;
     std::printf("character: ok\n");
     return 0;

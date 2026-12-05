@@ -63,6 +63,11 @@ public:
     int wornGear() const { return wornGear_; }
     // Wears the carried armour (plain or dropped) with the most Armor Class once its affixes count. Returns its name.
     std::string wearBest(const ItemLibrary& items);
+    // Accessories (Head, Neck, Wrist, Feet, Charm: loot.h), one per slot: the gear index worn there, -1 none.
+    bool wearAccessory(int index);
+    int accessoryIn(int slot) const;
+    // Puts on the best carried accessory for each slot (quality first, then how much it carries). Returns how many.
+    int wearBestAccessories();
     // Picks the carried weapon (plain or dropped) that deals the most damage per second against nobody in particular
     // (average damage with its affixes, divided by its attack time) and wields it. Returns its name.
     std::string wieldBest(const ItemLibrary& items);
@@ -87,6 +92,7 @@ private:
     int32_t weapon_ = -1, armor_ = -1;
     std::vector<LootItem> gear_;
     int wieldedGear_ = -1, wornGear_ = -1;
+    std::map<int, int> accessories_;  // slot -> gear index
 };
 
 }  // namespace canaveral

@@ -35,7 +35,16 @@ struct ItemProperty {
 };
 
 // Where an affix or effect can appear.
-enum Slot : int { kMelee = 1, kRanged = 2, kWeapon = 3, kArmor = 4, kAnySlot = 7 };
+enum Slot : int {
+    kMelee = 1, kRanged = 2, kWeapon = 3, kArmor = 4,
+    // Accessories, Canaveral's take on Diablo II's helm, amulet, rings, boots and charms, on Fallout 2's own items:
+    // Head (hats and glasses: the Mirrored Shades), Neck (dog tags, lockets, necklaces), Wrist (the watch), Feet (the
+    // rubber boots) and Charm (badges).
+    kHead = 8, kNeck = 16, kWrist = 32, kFeet = 64, kCharm = 128,
+    kAccessory = kHead | kNeck | kWrist | kFeet | kCharm,
+    kAnySlot = kWeapon | kArmor | kAccessory
+};
+const char* slotName(int slot);  // "Head", "Neck", ... for one slot
 
 // An affix: its name, the properties it gives, the item level it needs, its roll, its family (one per item) and slots.
 struct Affix {
@@ -76,6 +85,7 @@ const std::vector<UniqueItem>& uniqueList();  // weapons and armour together
 struct LootItem {
     int32_t pid = -1;
     bool armor = false;
+    int slot = 0;  // kMelee, kRanged, kArmor, or one accessory slot
     Quality quality = Quality::Normal;
     int itemLevel = 1;
     std::string name;  // "Vicious 10mm Pistol of the Leech", "Rust Fang", "That Gun"
@@ -89,8 +99,9 @@ struct LootItem {
 };
 
 struct DropChances {
-    int itemPercent = 25;   // a monster drops a weapon or armour at all (on top of what it carries)
-    int armorPercent = 40;  // of those, armour
+    int itemPercent = 25;      // a monster drops a weapon, armour or accessory at all (on top of what it carries)
+    int armorPercent = 30;     // of those, armour
+    int accessoryPercent = 25; // and accessories
 };
 
 class LootTable {
@@ -100,17 +111,21 @@ public:
     size_t baseCount() const { return weapons_.size() + armors_.size(); }
     size_t weaponBaseCount() const { return weapons_.size(); }
     size_t armorBaseCount() const { return armors_.size(); }
+    size_t accessoryBaseCount() const { return accessories_.size(); }
 
     // Rolls a piece of `itemLevel`: weapon or armour, its base among those near that level, its quality (magic find
     // raises the better ones), then its affixes, legendary effect or unique. `pid` >= 0 forces the base.
-    LootItem roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid = -1, int armorPercent = 40) const;
+    LootItem roll(int itemLevel, int magicFind, std::mt19937& rng, int32_t pid = -1, int armorPercent = 30,
+                  int accessoryPercent = 25) const;
+    // The accessory slot a prototype fills (0: none).
+    static int accessorySlot(const ItemProto& p);
     static Quality rollQuality(int itemLevel, int magicFind, std::mt19937& rng);
     LootItem make(const ItemProto& base, Quality quality, int itemLevel, std::mt19937& rng) const;
     // A unique by name (tests, quest rewards), at its own level.
     LootItem unique(const std::string& name) const;
 
 private:
-    std::vector<const ItemProto*> weapons_, armors_;
+    std::vector<const ItemProto*> weapons_, armors_, accessories_;
     const ItemLibrary* items_ = nullptr;
 };
 
@@ -120,6 +135,9 @@ void applyLoot(const LootItem& item, Weapon* weapon);
 void applyLootToWielder(const LootItem& item, Critter* c);
 // Worn armour: its affixes raise the armour's Armor Class (Enhanced Defense counts against `baseArmorClass`).
 void applyArmorLoot(const LootItem& item, int baseArmorClass, Critter* c);
+// A worn accessory: its weapon-side affixes (attack rating, added damage, leech, criticals, speed, elements) join the
+// wielded weapon's, as Diablo II's rings do; the rest are its wearer's.
+void applyAccessoryLoot(const LootItem& item, Critter* c);
 // Magic find from Luck: 5% per point above 5, nothing below.
 int magicFindFromLuck(int luck);
 

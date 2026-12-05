@@ -107,6 +107,14 @@ static bool logHas(const Duel& d, const char* text) {
     return false;
 }
 
+static ItemProto trinket(int pid, const char* name) {
+    ItemProto p;
+    p.pid = pid;
+    p.name = name;
+    p.kind = ItemKind::Misc;
+    return p;
+}
+
 static LootItem with(std::vector<ItemProperty> props, bool armor = false) {
     LootItem it;
     it.quality = Quality::Magic;
@@ -126,26 +134,32 @@ int main() {
     const ItemLibrary items = ItemLibrary::fromList(
         {knife, pistol, gun(10, "Hunting Rifle", 8, 20, 40), gun(241, ".223 Pistol", 20, 30, 30),
          gun(397, "YK42B Pulse Rifle", 54, 78, 30), rock, robot, suit(1, "Leather Armor", 15, 2, 25),
-         suit(3, "Power Armor", 25, 12, 40)});
+         suit(3, "Power Armor", 25, 12, 40), trinket(433, "Mirrored Shades"), trinket(56, "Dog Tags"),
+         trinket(88, "Watch"), trinket(262, "Rubber Boots"), trinket(445, "Sheriff's Badge"),
+         trinket(441, "Blondie's Dog Tags"), trinket(413, "Stables ID Badge")});
     LootTable table;
     table.load(items);
-    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2);
+    CHECK(table.weaponBaseCount() == 5 && table.armorBaseCount() == 2 && table.accessoryBaseCount() == 5);
     std::mt19937 rng(42);
 
     // ---- The tables ----
     {
-        int weapons = 0, armours = 0;
+        int weapons = 0, armours = 0, trinkets = 0;
         std::map<std::string, int> games;
         for (const UniqueItem& u : uniqueList()) {
             CHECK(!u.properties.empty() && !u.lore.empty());
             const bool armourBase = u.base.find("Armor") != std::string::npos || u.base.find("Robe") != std::string::npos ||
                                     u.base.find("Jacket") != std::string::npos;
-            (armourBase ? armours : weapons)++;
+            const bool trinketBase = u.base.find("Shades") != std::string::npos || u.base.find("Tags") != std::string::npos ||
+                                     u.base.find("Locket") != std::string::npos || u.base.find("Necklace") != std::string::npos ||
+                                     u.base.find("Watch") != std::string::npos || u.base.find("Boots") != std::string::npos ||
+                                     u.base.find("Badge") != std::string::npos;
+            (trinketBase ? trinkets : armourBase ? armours : weapons)++;
             ++games[u.source];
         }
-        std::printf("%d unique weapons, %d unique armours from %zu games; %zu affixes; %zu legendary effects\n", weapons,
-                    armours, games.size(), affixList().size(), legendaryList().size());
-        CHECK(weapons >= 120 && armours >= 60 && games.size() >= 6 && affixList().size() >= 200 &&
+        std::printf("%d unique weapons, %d unique armours, %d unique accessories from %zu games; %zu affixes; %zu legendary "
+                    "effects\n", weapons, armours, trinkets, games.size(), affixList().size(), legendaryList().size());
+        CHECK(weapons >= 170 && armours >= 60 && trinkets >= 40 && games.size() >= 6 && affixList().size() >= 200 &&
               legendaryList().size() >= 60);
         for (int k = 0; k < kPropertyCount; ++k) {
             LootItem one;
@@ -182,14 +196,14 @@ int main() {
     // ---- Item level gates affixes and bases ----
     bool sawTop = false, sawPulse = false;
     for (int k = 0; k < 3000; ++k) {
-        const LootItem it = table.roll(1, 0, rng, -1, 0);
+        const LootItem it = table.roll(1, 0, rng, -1, 0, 0);
         sawPulse |= it.pid == 397;
         for (const ItemProperty& p : it.properties) sawTop |= p.property == Property::EnhancedDamage && p.min >= 41;
     }
     CHECK(!sawPulse && !sawTop);
     bool deepTop = false;
     for (int k = 0; k < 3000; ++k)
-        for (const ItemProperty& p : table.roll(30, 0, rng, -1, 0).properties)
+        for (const ItemProperty& p : table.roll(30, 0, rng, -1, 0, 0).properties)
             deepTop |= p.property == Property::EnhancedDamage && p.min >= 60;
     CHECK(deepTop);
 
@@ -214,12 +228,35 @@ int main() {
     // Armour drops come at the armour share.
     int armourDrops = 0;
     for (int k = 0; k < 2000; ++k) armourDrops += table.roll(10, 0, rng).armor;
-    CHECK(armourDrops > 600 && armourDrops < 1000);
+    CHECK(armourDrops > 450 && armourDrops < 750);  // 30% by default
+
+    // ---- Accessories: their slots, Magic / Rare / Unique only, jewellery affixes only ----
+    {
+        std::map<int, int> slots;
+        bool runOnBoots = false, runOnHead = false;
+        for (int k = 0; k < 4000; ++k) {
+            const LootItem a = table.roll(20, 100, rng, -1, 0, 100);
+            ++slots[a.slot];
+            CHECK(a.quality != Quality::Legendary && a.quality != Quality::Normal && (a.slot & kAccessory));
+            for (const ItemProperty& p : a.properties) {
+                CHECK(p.property != Property::EnhancedDefense && p.property != Property::Thorns && p.property != Property::OpenWounds);
+                if (p.property == Property::FasterRun) (a.slot == kFeet ? runOnBoots : runOnHead) = true;
+            }
+        }
+        CHECK(slots.size() == 5 && runOnBoots && !runOnHead);
+        CHECK(table.unique("Blondie's Dog Tags").slot == kNeck && table.unique("Lucky Shades").slot == kHead);
+        // On a fighter: attack rating joins the weapon's, life is the wearer's.
+        Critter c;
+        c.weapon = weaponFrom(pistol);
+        c.maxHitPoints = c.hitPoints = 100;
+        applyAccessoryLoot(with({{Property::AttackRating, 30, 30}, {Property::Life, 25, 25}, {Property::ResistAll, 10, 10}}), &c);
+        CHECK(c.weapon.loot[Property::AttackRating] == 30 && c.maxHitPoints == 125 && c.resistance[0] == 10);
+    }
 
     // ---- Uniques ----
     bool sawThatGun = false;
     for (int k = 0; k < 40000 && !sawThatGun; ++k) {
-        const LootItem it = table.roll(8, 500, rng, -1, 0);
+        const LootItem it = table.roll(8, 500, rng, -1, 0, 0);
         if (it.quality == Quality::Unique && it.name == "That Gun") {
             sawThatGun = true;
             CHECK(it.pid == 241 && it.value(Property::EnhancedDamage) == 50 && it.value(Property::CriticalChance) == 15);

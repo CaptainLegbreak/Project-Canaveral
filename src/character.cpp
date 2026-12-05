@@ -170,7 +170,7 @@ std::string Character::wieldBest(const ItemLibrary& items) {
         }
     }
     for (size_t k = 0; k < gear_.size(); ++k) {
-        if (gear_[k].armor) continue;
+        if (gear_[k].armor || (gear_[k].slot & kAccessory)) continue;
         const ItemProto* p = items.byPid(gear_[k].pid);
         if (!p || p->weapon.minStrength > sp[Stat::Strength] + 2) continue;
         Weapon w = weaponFrom(*p);
@@ -185,10 +185,35 @@ std::string Character::wieldBest(const ItemLibrary& items) {
     return name;
 }
 
+bool Character::wearAccessory(int index) {
+    if (index < 0 || index >= int(gear_.size()) || !(gear_[size_t(index)].slot & kAccessory)) return false;
+    accessories_[gear_[size_t(index)].slot] = index;
+    return true;
+}
+
+int Character::accessoryIn(int slot) const {
+    auto it = accessories_.find(slot);
+    return it == accessories_.end() ? -1 : it->second;
+}
+
+int Character::wearBestAccessories() {
+    std::map<int, std::pair<int, int>> best;  // slot -> (score, index)
+    for (size_t k = 0; k < gear_.size(); ++k) {
+        const LootItem& g = gear_[k];
+        if (!(g.slot & kAccessory)) continue;
+        const int score = int(g.quality) * 100 + int(g.properties.size()) * 10 + g.itemLevel;
+        auto it = best.find(g.slot);
+        if (it == best.end() || score > it->second.first) best[g.slot] = {score, int(k)};
+    }
+    for (auto& [slot, b] : best) accessories_[slot] = b.second;
+    return int(best.size());
+}
+
 int Character::magicFind() const {
     int mf = magicFindFromLuck(special()[Stat::Luck]);
     if (wieldedGear_ >= 0) mf += gear_[size_t(wieldedGear_)].value(Property::MagicFind);
     if (wornGear_ >= 0) mf += gear_[size_t(wornGear_)].value(Property::MagicFind);
+    for (const auto& [slot, k] : accessories_) mf += gear_[size_t(k)].value(Property::MagicFind);
     return mf;
 }
 
@@ -259,6 +284,7 @@ Critter Character::fighting(const ItemLibrary& items) const {
     }
     if (suit)
         if (const ItemProto* p = items.byPid(suit->pid)) applyArmorLoot(*suit, p->armor.armorClass, &c);
+    for (const auto& [slot, k] : accessories_) applyAccessoryLoot(gear_[size_t(k)], &c);
     // Everything carried goes into the fight's pack (what was left out above too), so it is dropped or kept whole.
     c.inventory.clear();
     for (const auto& [pid, n] : inventory_)
