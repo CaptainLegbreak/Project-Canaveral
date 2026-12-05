@@ -107,6 +107,7 @@ public:
     float run(float seconds);
 
     const std::vector<Critter>& critters() const { return critters_; }
+    Factions& factions() { return factions_; }
     const std::vector<SkirmishEvent>& log() const { return log_; }
     float time() const { return time_; }
     // Factions still with critters alive and fighting (not fled off).

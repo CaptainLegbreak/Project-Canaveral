@@ -132,3 +132,6 @@ target_link_libraries(slice_preview canaveral_core)
 # The player fights a living map's own critters: world_fight <Fallout folder> <MAP> <out dir> [weapon] [seconds]
 add_executable(world_fight tests/world_fight.cpp)
 target_link_libraries(world_fight canaveral_core)
+# A conversation that turns into a fight on a living map: talk_fight <Fallout folder> <MAP> <out dir> [weapon]
+add_executable(talk_fight tests/talk_fight.cpp)
+target_link_libraries(talk_fight canaveral_core)

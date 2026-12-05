@@ -84,6 +84,9 @@ public:
     WorldObject* object(int handle) { return objectAt(handle); }
     const std::vector<std::string>& errors() const { return errors_; }
     const std::vector<WorldTimer>& timers() const { return timers_; }
+    // Fights scripts start (attacker, victim), outside conversations too: a critter_p_proc that attacks the player
+    // when a hostility flag is set, say.
+    const std::vector<std::pair<int, int>>& attacks() const { return attacks_; }
     const std::vector<std::string>& messages() const { return messages_; }
     std::map<int, int32_t>& globals() { return globals_; }
     std::map<int, int32_t>& mapVars() { return mapVars_; }
@@ -104,6 +107,7 @@ private:
     std::map<int, int32_t> globals_, mapVars_;
     std::map<std::string, ScriptValue> externals_;
     std::vector<WorldTimer> timers_;
+    std::vector<std::pair<int, int>> attacks_;
     std::vector<std::string> errors_, messages_;
     std::map<uint16_t, int> unhandled_;
     std::map<std::string, std::pair<IntScript, std::vector<uint8_t>>> cache_;

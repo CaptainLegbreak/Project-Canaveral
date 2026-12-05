@@ -349,6 +349,14 @@ bool WorldHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue>& 
             for (WorldTimer& tm : w_.timers_)
                 if (tm.object == n(0)) tm.fired = true;
             return true;
+        case 0x8143:  // attack_setup(attacker, victim)
+            w_.attacks_.push_back({n(0), n(1)});
+            if (w_.dialogue_ && w_.talking_) w_.dialogue_->call(vm, op, a, r);
+            return true;
+        case 0x80D0: case 0x80DD:  // attack(who, ...): self attacks `who`
+            w_.attacks_.push_back({self_, n(0)});
+            if (w_.dialogue_ && w_.talking_) w_.dialogue_->call(vm, op, a, r);
+            return true;
         case 0x80F7: *r = ScriptValue::integer(w_.fixedParam_); return true;  // fixed_param
         case 0x80B9: w_.overridden_ = true; return true;                       // script_overrides
         case 0x80EA: *r = ScriptValue::integer(int32_t(w_.time_ + kMorning)); return true;  // game_time

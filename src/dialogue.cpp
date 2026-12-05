@@ -138,6 +138,9 @@ bool DialogueHost::call(ScriptVm& vm, uint16_t op, const std::vector<ScriptValue
             if (global_[n(0)] != n(1)) events.push_back({WorldEvent::Global, n(0), n(1), 0});
             global_[n(0)] = n(1);
             return true;
+        case 0x8143:  // attack_setup(attacker, victim): Fallout 2's usual way to start a fight
+            events.push_back({WorldEvent::Attack, 0, 0, n(1) == kPlayerHandle ? kPlayerHandle : kSpeakerHandle});
+            return true;
         case 0x80D0: case 0x80DD:  // attack(who, ...): the speaker turns on the player
             events.push_back({WorldEvent::Attack, 0, 0, n(0) == kPlayerHandle ? kPlayerHandle : kSpeakerHandle});
             return true;
