@@ -6,10 +6,13 @@
 //        [hostile: the map's people are raiders too] [radius: only the critters within this many hexes of the player]
 // <MAP> may be "enc:<encounter table>" (Fallout 2, e.g. enc:DstN): the world map's table is rolled for a level-4
 // player, one of its maps is loaded and the encounter's groups stand around the player instead of the map's critters.
+// Or "trip:<from>><to>" (e.g. "trip:Den>Vault City"): the party walks the world map and the first encounter on
+// the way is fought, at the hour it happens (by night the map is dark).
 // "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
 #include "../src/dialogue.h"
 #include "../src/encounters.h"
+#include "../src/worldmap.h"
 #include "../src/font.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
@@ -36,7 +39,7 @@ int main(int argc, char** argv) {
     const std::string weaponName = argc > 4 ? argv[4] : "Spear";
     const int seconds = argc > 5 ? std::atoi(argv[5]) : 60;
     const bool sneak = argc > 6 && std::string(argv[6]) == "sneak";
-    const int ambient = argc > 7 ? std::atoi(argv[7]) : kLightMax;
+    int ambient = argc > 7 ? std::atoi(argv[7]) : kLightMax;
     const bool peopleHostile = argc > 8 && std::string(argv[8]) == "hostile";
     const int radius = argc > 9 ? std::atoi(argv[9]) : 0;
     std::vector<uint8_t> b;
@@ -48,29 +51,58 @@ int main(int argc, char** argv) {
     ectx.playerLevel = 4;
     std::vector<int> globals;
     std::mt19937 erng(argc > 10 ? unsigned(std::atoi(argv[10])) : 11u);  // [encounter seed] after the radius
-    if (mapName.compare(0, 4, "enc:") == 0) {
+    const bool trip = mapName.compare(0, 5, "trip:") == 0;
+    if (trip || mapName.compare(0, 4, "enc:") == 0) {
         if (master->read("DATA\\VAULT13.GAM", &b))
             for (const auto& [name, value] : parseGameVariables(std::string(b.begin(), b.end()))) globals.push_back(value);
         ectx.global = [&globals](int n) { return n >= 0 && n < int(globals.size()) ? globals[size_t(n)] : 0; };
         std::string mapsTxt;
         if (master->read("DATA\\MAPS.TXT", &b)) mapsTxt.assign(b.begin(), b.end());
         const EncounterTable* t = nullptr;
-        if (master->read("DATA\\WORLDMAP.TXT", &b) && encounters.parse(std::string(b.begin(), b.end())))
-            t = encounters.table(mapName.substr(4));
+        std::string worldmapTxt;
+        if (master->read("DATA\\WORLDMAP.TXT", &b)) worldmapTxt.assign(b.begin(), b.end());
+        encounters.parse(worldmapTxt);
+        if (trip) {
+            // Walk the world map until something stops the party.
+            std::string cityTxt;
+            if (master->read("DATA\\CITY.TXT", &b)) cityTxt.assign(b.begin(), b.end());
+            WorldMap wm;
+            wm.parse(worldmapTxt, cityTxt);
+            wm.loadWalkMasks([&](const std::string& name, std::vector<uint8_t>* out) {
+                std::string up = name;
+                for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                return master->read("DATA\\" + up + ".MSK", out);
+            });
+            const std::string route = mapName.substr(5);
+            const size_t gt = route.find('>');
+            const WorldArea* from = gt == std::string::npos ? nullptr : wm.area(route.substr(0, gt));
+            const WorldArea* to = gt == std::string::npos ? nullptr : wm.area(route.substr(gt + 1));
+            if (!from || !to) {
+                std::printf("no such places: %s\n", route.c_str());
+                return 1;
+            }
+            TravelOptions topt;
+            const JourneyStop stop = travel(wm, encounters, from->x, from->y, to->x, to->y, topt, ectx, erng);
+            const int clock = topt.startMinuteOfDay + stop.minutes;
+            if (stop.unreachable || !stop.encounter) {
+                std::printf("%s to %s: %s\n", from->name.c_str(), to->name.c_str(),
+                            stop.unreachable ? "no way there on foot" : "arrived without an encounter");
+                return 0;
+            }
+            std::printf("%s to %s: stopped on day %d at %02d:%02d, world map (%d,%d)\n", from->name.c_str(),
+                        to->name.c_str(), clock / 1440 + 1, (clock % 1440) / 60, clock % 60, stop.x, stop.y);
+            t = encounters.table(stop.table);
+            rolled = stop.encounter;
+            // The hour sets the light: full day, dusk and dawn, night.
+            const int hour = (clock % 1440) / 60;
+            if (argc <= 7) ambient = (hour >= 7 && hour < 18) ? kLightMax : (hour >= 5 && hour < 20) ? kLightMax * 3 / 5 : 16384;
+        } else t = encounters.table(mapName.substr(4));
         if (!t || t->maps.empty()) {
             std::printf("no encounter table %s\n", mapName.c_str() + 4);
             return 1;
         }
         // Fallout rolls d100 against the entries' chances in order, skipping those whose conditions fail.
-        for (int tries = 0; tries < 20 && !rolled; ++tries) {
-            int roll = std::uniform_int_distribution<int>(1, 100)(erng);
-            for (const EncounterEntry& en : t->entries) {
-                if (!conditionHolds(en.condition, ectx, erng)) continue;
-                if ((roll -= en.chance) > 0) continue;
-                if (!en.parts.empty()) rolled = &en;
-                break;
-            }
-        }
+        for (int tries = 0; tries < 20 && !rolled; ++tries) rolled = rollTable(*t, ectx, erng);
         const std::string lookup = t->maps[std::uniform_int_distribution<size_t>(0, t->maps.size() - 1)(erng)];
         mapName = mapFileFor(mapsTxt, lookup);
         for (char& ch : mapName) ch = char(std::toupper(static_cast<unsigned char>(ch)));
@@ -184,7 +216,14 @@ int main(int argc, char** argv) {
     s.setLight(&light);
     // The map's critters on this elevation, where the world has them.
     MapRenderer r(master.get(), critterDat.get());
-    r.useAliasArtFor(hero.fid & 0xFFF);
+    // The hero with a weapon his own art can't hold wears his alias's art for everything, as Fallout dresses the
+    // player (the tribal Chosen One with a rifle is the jumpsuit art from head to toe, hit, falling or firing).
+    if (hero.weaponArt > 0) {
+        const int before = r.animationFallbacks();
+        r.objectArt(int32_t((1u << 24) | (uint32_t(hero.weaponArt) << 12) | uint32_t(hero.fid & 0xFFF)));
+        const int alias = r.aliasOf(hero.fid & 0xFFF);
+        if (r.animationFallbacks() > before && alias >= 0) s.critter(0).fid = alias;
+    }
     int added = 0, artless = 0;
     for (const WorldObject& o : world.objects()) {
         if (rolled || pidType(o.object.pid) != ObjType::Critter || o.elevation != e || o.destroyed || !o.visible || o.created)
@@ -288,6 +327,11 @@ int main(int argc, char** argv) {
                     carried.inventory.push_back(h);
                 }
                 const auto took = equipFromInventory(c, carried, items);
+                // Captives and the meek (an AI packet with no aggression, nothing in hand: the slavers' slaves) stay out
+                // of the group's ambush.
+                const FalloutAiPacket* own = packets.byNumber(it->second->aiPacket);
+                if (rolled->ambush && person && own && own->aggression == 0 && c.weapon.name == "unarmed")
+                    c.faction = f.find("Settlers");
                 c.packet.usesGrenades = c.grenades > 0;
                 c.packet.usesChems = c.chems > 0;
                 if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;

@@ -96,13 +96,6 @@ const Frm* MapRenderer::objectArt(int32_t fid) {
             const std::string code = critterAnimationCode(anim, weapon);
             if (!code.empty() && !failed_.count(base + code + ".FRM"))
                 if (const Frm* f = load(critters_, base + code + ".FRM")) return f;
-            const int alias = critterAlias(lists_[type][index]);
-            if (!code.empty() && alias >= 0 && alias != index && alias < int(lists_[type].size()) &&
-                std::find(aliased_.begin(), aliased_.end(), index) != aliased_.end()) {
-                const std::string other = "ART\\CRITTERS\\" + upper(critterBase(lists_[type][alias])) + code + ".FRM";
-                if (!failed_.count(other))
-                    if (const Frm* f = load(critters_, other)) return f;
-            }
             // Critters without a throwing move reach out with the use-item one instead.
             if (anim == 18)
                 if (const Frm* f = load(critters_, base + critterAnimationCode(11, 0) + ".FRM")) return f;
@@ -111,6 +104,13 @@ const Frm* MapRenderer::objectArt(int32_t fid) {
         return load(critters_, base + "AA.FRM");
     }
     return load(master_, std::string("ART\\") + kArtDirs[type] + "\\" + upper(lists_[type][index]));
+}
+
+int MapRenderer::aliasOf(int critterIndex) const {
+    const int type = int(ObjType::Critter);
+    if (critterIndex < 0 || critterIndex >= int(lists_[type].size())) return -1;
+    const int alias = critterAlias(lists_[type][size_t(critterIndex)]);
+    return alias >= 0 && alias < int(lists_[type].size()) && alias != critterIndex ? alias : -1;
 }
 
 std::string critterAnimationCode(int anim, int weapon) {

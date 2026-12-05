@@ -63,10 +63,9 @@ public:
 
     // An object's art by its art id (critters: their animation and weapon from the id's upper bits); null if missing.
     const Frm* objectArt(int32_t fid);
-    // Critters (by critters.lst index) drawn with their alias's art for moves they have no art for, as Fallout draws
-    // the player (the tribal Chosen One with a rifle wears the jumpsuit art). Others keep their own art: an NPC given
-    // a weapon it can't hold is drawn empty-handed rather than turned into the Vault Dweller.
-    void useAliasArtFor(int critterIndex) { aliased_.push_back(critterIndex); }
+    // A critter's alias in critters.lst (-1: none). Fallout switches the player's whole body to it when the weapon in
+    // hand has no art of its own, so every move (being hit, falling) is drawn from the same art.
+    int aliasOf(int critterIndex) const;
 
     // How many objects had no art the renderer could find, after the last render.
     int missingArt() const { return missing_; }
@@ -96,7 +95,6 @@ private:
     std::map<std::string, bool> failed_;
     int missing_ = 0;
     std::vector<int32_t> missingFids_;
-    std::vector<int> aliased_;
     int fallbacks_ = 0;
 };
 
