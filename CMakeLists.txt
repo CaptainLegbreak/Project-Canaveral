@@ -31,6 +31,7 @@ add_library(canaveral_core STATIC
     src/perks.cpp
     src/aipackets.cpp
     src/encounters.cpp
+    src/worldmap.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp
@@ -104,6 +105,10 @@ add_test(NAME aipackets COMMAND aipackets_test)
 add_executable(encounters_test tests/encounters_test.cpp)
 target_link_libraries(encounters_test canaveral_core)
 add_test(NAME encounters COMMAND encounters_test)
+
+add_executable(worldmap_test tests/worldmap_test.cpp)
+target_link_libraries(worldmap_test canaveral_core)
+add_test(NAME worldmap COMMAND worldmap_test)
 add_executable(scriptvm_test tests/scriptvm_test.cpp)
 target_link_libraries(scriptvm_test canaveral_core)
 add_test(NAME scriptvm COMMAND scriptvm_test)
@@ -131,6 +136,9 @@ target_link_libraries(map_scripts canaveral_core)
 # Fallout 2's random encounter tables from your install: encounter_check <Fallout 2 folder> [table]
 add_executable(encounter_check tests/encounter_check.cpp)
 target_link_libraries(encounter_check canaveral_core)
+# Travel the world map from your install: world_travel <Fallout 2 folder> <from> <to> [level] [seed] [avoid %]
+add_executable(world_travel tests/world_travel.cpp)
+target_link_libraries(world_travel canaveral_core)
 # A map living on its own, drawn frame by frame: town_preview <Fallout folder> <MAP> <out dir> [seconds] [WxH]
 add_executable(town_preview tests/town_preview.cpp)
 target_link_libraries(town_preview canaveral_core)
