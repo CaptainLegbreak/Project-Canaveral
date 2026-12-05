@@ -30,6 +30,7 @@ add_library(canaveral_core STATIC
     src/loadout.cpp
     src/perks.cpp
     src/aipackets.cpp
+    src/encounters.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp
@@ -99,6 +100,10 @@ add_test(NAME perks COMMAND perks_test)
 add_executable(aipackets_test tests/aipackets_test.cpp)
 target_link_libraries(aipackets_test canaveral_core)
 add_test(NAME aipackets COMMAND aipackets_test)
+
+add_executable(encounters_test tests/encounters_test.cpp)
+target_link_libraries(encounters_test canaveral_core)
+add_test(NAME encounters COMMAND encounters_test)
 add_executable(scriptvm_test tests/scriptvm_test.cpp)
 target_link_libraries(scriptvm_test canaveral_core)
 add_test(NAME scriptvm COMMAND scriptvm_test)
@@ -123,6 +128,9 @@ target_link_libraries(dialogue_play canaveral_core)
 # Runs every map's scripts on arrival and reports what they do: map_scripts <Fallout folder> [MAP|all]
 add_executable(map_scripts tests/map_scripts.cpp)
 target_link_libraries(map_scripts canaveral_core)
+# Fallout 2's random encounter tables from your install: encounter_check <Fallout 2 folder> [table]
+add_executable(encounter_check tests/encounter_check.cpp)
+target_link_libraries(encounter_check canaveral_core)
 # A map living on its own, drawn frame by frame: town_preview <Fallout folder> <MAP> <out dir> [seconds] [WxH]
 add_executable(town_preview tests/town_preview.cpp)
 target_link_libraries(town_preview canaveral_core)
