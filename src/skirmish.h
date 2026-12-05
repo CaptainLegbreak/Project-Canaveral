@@ -35,6 +35,17 @@ struct Weapon {
     int ammoMultiplier = 1, ammoDivisor = 1, ammoResistance = 0;  // from the loaded ammunition
     int minStrength = 0;
     int animationCode = 0;  // Fallout's weapon animation set (0 none, 1 knife, ... 5 pistol, 7 rifle)
+    // What a dropped weapon's affixes add (loot.h); all zero on a plain weapon.
+    int enhancedDamage = 0;           // percent
+    int addedMin = 0, addedMax = 0;   // flat damage
+    int attackRatingPercent = 0;
+    int criticalChance = 0;           // percent
+    int lifeLeech = 0;                // percent of damage dealt
+    DamageType energyType = DamageType::Fire;
+    int energyMin = 0, energyMax = 0; // added damage of energyType
+    int legendary = -1;               // a Property (loot.h) of the legendary kind, -1: none
+    int legendaryMin = 0, legendaryMax = 0;
+    std::string quality;              // "Magic", "Unique", ...: empty on a plain weapon
 };
 
 struct Critter {

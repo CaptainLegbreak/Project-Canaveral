@@ -34,6 +34,7 @@ add_library(canaveral_core STATIC
     src/worldmap.cpp
     src/character.cpp
     src/balance.cpp
+    src/loot.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp
@@ -115,6 +116,10 @@ add_test(NAME worldmap COMMAND worldmap_test)
 add_executable(character_test tests/character_test.cpp)
 target_link_libraries(character_test canaveral_core)
 add_test(NAME character COMMAND character_test)
+
+add_executable(loot_test tests/loot_test.cpp)
+target_link_libraries(loot_test canaveral_core)
+add_test(NAME loot COMMAND loot_test)
 add_executable(scriptvm_test tests/scriptvm_test.cpp)
 target_link_libraries(scriptvm_test canaveral_core)
 add_test(NAME scriptvm COMMAND scriptvm_test)

@@ -1,6 +1,7 @@
 #include "skirmish.h"
 
 #include "balance.h"
+#include "loot.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -198,6 +199,7 @@ void Skirmish::attack(int i, int t) {
     a.perception = me.special[Stat::Perception] + me.mods.perceptionForRange;
     a.distance = g.distance(g.posOf(me.tile), g.posOf(o.tile));
     a.targetArmorClass = std::max(0, o.armorClass + o.mods.armorClass);
+    a.weaponAccuracy = me.weapon.attackRatingPercent / 5;  // Fallout's rules: a loot weapon's accuracy
     if (light_) a.light = light_->at(o.tile);
     me.facing = g.direction(g.posOf(me.tile), g.posOf(o.tile));
     animate(me, me.weapon.ranged && me.weapon.animationCode ? 45 : 16);  // fire, or punch and bite
@@ -208,7 +210,8 @@ void Skirmish::attack(int i, int t) {
     // Diablo II's to-hit (balance.h), or Fallout 2's.
     const int chance =
         balance().rules == Rules::Diablo2
-            ? diabloHitChance(attackRating(a.skill - 20 * std::max(0, a.strengthShortfall), me.level),
+            ? diabloHitChance(attackRating(a.skill - 20 * std::max(0, a.strengthShortfall), me.level) *
+                                  (100 + me.weapon.attackRatingPercent) / 100,
                               defenseRating(a.targetArmorClass, o.level), me.level, o.level)
             : chanceToHit(a);
     noise(me.tile, me.weapon.ranged ? NoiseKind::Gunshot : NoiseKind::Melee);
@@ -219,8 +222,9 @@ void Skirmish::attack(int i, int t) {
         return;
     }
     DamageInput d;
-    d.minDamage = me.weapon.minDamage;
-    d.maxDamage = me.weapon.maxDamage;
+    // A dropped weapon's enhanced and added damage (loot.h).
+    d.minDamage = me.weapon.minDamage * (100 + me.weapon.enhancedDamage) / 100 + me.weapon.addedMin;
+    d.maxDamage = std::max(d.minDamage, me.weapon.maxDamage * (100 + me.weapon.enhancedDamage) / 100 + me.weapon.addedMax);
     d.bonus = me.weapon.ranged ? me.mods.bonusRangedDamage : derive(me.special).meleeDamage + me.mods.bonusMeleeDamage;
     const int type = int(me.weapon.damageType);
     d.threshold = o.threshold[type];
@@ -228,14 +232,46 @@ void Skirmish::attack(int i, int t) {
     d.ammoMultiplier = me.weapon.ammoMultiplier;
     d.ammoDivisor = me.weapon.ammoDivisor;
     d.ammoResistanceModifier = me.weapon.ammoResistance;
+    const int legendary = me.weapon.legendary;
+    if (legendary == int(Property::Penetrating)) d.resistance = d.resistance * (100 - me.weapon.legendaryMin) / 100;
     const bool crit =
         (!monster || balance().monsterCriticals) &&
-        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance, BodyPart::Uncalled), rng_);
+        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance + me.weapon.criticalChance,
+                                   BodyPart::Uncalled),
+                    rng_);
     if (crit) d.criticalMultiplier = std::max(2, 4 + me.mods.criticalMultiplierHalves);
-    int dmg = rollDamage(d, rng_) * me.mods.damagePercent / 100;
+    int dmg = rollDamage(d, rng_);
+    // The legendary effects that change the hit itself.
+    if (legendary == int(Property::TwoShot)) dmg += rollDamage(d, rng_) * me.weapon.legendaryMin / 100;
+    if (legendary == int(Property::Instigating) && o.hitPoints >= o.maxHitPoints) dmg *= 2;
+    if (legendary == int(Property::Executioners) && o.hitPoints * 3 < o.maxHitPoints) dmg = dmg * 3 / 2;
+    // Added energy damage, through the target's own threshold and resistance for that kind.
+    if (me.weapon.energyMax > 0) {
+        const int et = int(me.weapon.energyType);
+        const int raw = std::uniform_int_distribution<int>(me.weapon.energyMin, me.weapon.energyMax)(rng_);
+        dmg += std::max(0, raw - o.threshold[et]) * (100 - std::clamp(o.resistance[et] + o.mods.resistance[et], 0, 90)) / 100;
+    }
+    dmg = dmg * me.mods.damagePercent / 100;
     if (monster) dmg = std::max(dmg > 0 ? 1 : 0, dmg * balance().monsterDamagePercent / 100);
     say(me.name + (crit ? " critically hits " : " hits ") + o.name + " for " + std::to_string(dmg));
     hurt(t, i, dmg);
+    // Life leech and Vampire's: the attacker heals part of what it dealt.
+    const int leech = me.weapon.lifeLeech + (legendary == int(Property::Vampires) ? me.weapon.legendaryMin : 0);
+    if (leech > 0 && dmg > 0 && me.alive()) me.hitPoints = std::min(me.maxHitPoints, me.hitPoints + std::max(1, dmg * leech / 100));
+    // Explosive: the hit bursts on everyone next to where it landed.
+    if (legendary == int(Property::Explosive) && dmg > 0) {
+        const int at = o.tile;
+        for (size_t j = 0; j < critters_.size(); ++j) {
+            Critter& n = critters_[j];
+            if (!n.alive() || n.escaped() || int(j) == i || g.distance(g.posOf(n.tile), g.posOf(at)) > 1) continue;
+            const int et = int(DamageType::Explosion);
+            const int raw = std::uniform_int_distribution<int>(me.weapon.legendaryMin, std::max(me.weapon.legendaryMin, me.weapon.legendaryMax))(rng_);
+            const int burst = std::max(0, raw - n.threshold[et]) * (100 - std::clamp(n.resistance[et], 0, 90)) / 100;
+            if (burst <= 0) continue;
+            say("  the burst hits " + n.name + " for " + std::to_string(burst));
+            hurt(int(j), i, burst);
+        }
+    }
 }
 
 void Skirmish::execute(int i, const AiDecision& d) {
