@@ -68,7 +68,29 @@ int main(int argc, char** argv) {
     Critter hero;
     hero.name = "Chosen One";
     hero.faction = f.find("Player");
-    hero.tile = map.entranceTile;
+    // Start on the entrance, or the nearest open hex to it with nothing standing there (a table, a crate).
+    {
+        std::vector<char> taken(size_t(g.tileCount()), 0);
+        for (const MapObject& o : contents.objects[e])
+            if (g.validTile(o.tile) && pidType(o.pid) != ObjType::Misc && !(o.flags & 0x08)) taken[size_t(o.tile)] = 1;
+        std::vector<int> q{map.entranceTile};
+        std::vector<char> seen(size_t(g.tileCount()), 0);
+        seen[size_t(map.entranceTile)] = 1;
+        hero.tile = map.entranceTile;
+        for (size_t k = 0; k < q.size(); ++k) {
+            if (!taken[size_t(q[k])] && !(level.elevations[e].block[q[k]] & kBlockMove)) {
+                hero.tile = q[k];
+                break;
+            }
+            for (int dd = 0; dd < kHexDirCount; ++dd) {
+                const HexPos p = g.neighbor(g.posOf(q[k]), static_cast<HexDir>(dd));
+                if (g.contains(p) && !seen[size_t(g.tileOf(p))]) {
+                    seen[size_t(g.tileOf(p))] = 1;
+                    q.push_back(g.tileOf(p));
+                }
+            }
+        }
+    }
     hero.special[Stat::Strength] = 7;
     hero.special[Stat::Agility] = 7;
     hero.special[Stat::Endurance] = 6;
@@ -115,12 +137,19 @@ int main(int argc, char** argv) {
     const LightMap light = computeLights(contents, e, &level.elevations[e], ambient);
     s.setLight(&light);
     // The map's critters on this elevation, where the world has them.
-    int added = 0;
+    MapRenderer r(master.get(), critterDat.get());
+    int added = 0, artless = 0;
     for (const WorldObject& o : world.objects()) {
         if (pidType(o.object.pid) != ObjType::Critter || o.elevation != e || o.destroyed || !o.visible || o.created) continue;
         auto it = byPid.find(o.object.pid);
         if (it == byPid.end()) continue;
+        // Critters this copy of the game has no art for (the international releases cut Fallout's children) are left
+        // out, as the game leaves them: nothing that can't be seen takes part.
         Critter c = critterFrom(*it->second, CombatTuning{});
+        if (!r.objectArt(c.fid)) {
+            ++artless;
+            continue;
+        }
         c.tile = o.tile;
         c.facing = static_cast<HexDir>(std::clamp(o.object.rotation, 0, 5));
         // Children never fight (Fallout's kill type 2): bystanders whatever else is going on.
@@ -148,8 +177,8 @@ int main(int argc, char** argv) {
     }
     // People and the player get along here.
     f.setStance(f.find("Player"), f.find("Settlers"), Stance::Friendly);
+    if (artless) std::printf("  %d critters left out: this copy of the game has no art for them\n", artless);
 
-    MapRenderer r(master.get(), critterDat.get());
     RenderOptions opt;
     const int W = 640, H = 380;
     ScreenPos cam = g.centerOnScreen(g.posOf(map.entranceTile));
@@ -159,7 +188,8 @@ int main(int argc, char** argv) {
                objs.end());
     const size_t base = objs.size();
     int frames = 0, missing = 0;
-    float quiet = 0;
+    float quiet = 0, lootTime = 0;
+    std::vector<std::string> looted;
     for (int tick = 0; tick < 25 * seconds; ++tick) {
         s.step();
         // Ends three seconds after the last side falls, the hero does, or nobody is fighting any more.
@@ -171,7 +201,26 @@ int main(int argc, char** argv) {
         if (s.sidesStanding() <= 1 || !s.critters()[0].alive() || arrived || (!fighting && !sneak && tick > 25 * 5))
             quiet += Skirmish::kTick;
         else quiet = 0;
-        if (quiet > 3.0f) break;
+        if (quiet > 3.0f) {
+            // The fight is over: the hero (if standing) gathers what the fallen dropped, nearest pile first.
+            Critter& me = s.critter(0);
+            if (!me.fighting() || s.ground().empty() || lootTime > 40.0f) break;
+            lootTime += Skirmish::kTick;
+            for (const GroundItem& gi : s.pickUp(0)) {
+                const ItemProto* p = items.byPid(gi.pid);
+                looted.push_back(std::to_string(gi.count) + " x " + (p ? p->name : std::to_string(gi.pid)));
+            }
+            int best = -1, bestD = 1 << 30;
+            for (const GroundItem& gi : s.ground()) {
+                const int d = g.distance(g.posOf(gi.tile), g.posOf(me.tile));
+                if (d < bestD) {
+                    bestD = d;
+                    best = gi.tile;
+                }
+            }
+            me.goal = best;
+            me.damageTaken = 0;  // walking, not fighting
+        }
         if (tick % 5) continue;
         const Critter& me = s.critters()[0];
         const ScreenPos hp = g.centerOnScreen(g.posOf(me.tile));
@@ -211,19 +260,24 @@ int main(int argc, char** argv) {
         opt.view = {cam.x - W / 2, cam.y - H / 2, W, H};
         opt.light = &light;
         Image img = r.render(map, scene, e, opt);
-        missing += r.missingArt();
+        missing = std::max(missing, r.missingArt());
         char name[512];
         std::snprintf(name, sizeof name, "%s/w%04d.ppm", argv[3], frames++);
         writePpm(img, name);
     }
     for (const auto& ev : s.log()) std::printf("  %6.2f %s\n", ev.time, ev.text.c_str());
+    if (!looted.empty()) {
+        std::printf("the Chosen One picks up:");
+        for (const std::string& l : looted) std::printf(" %s;", l.c_str());
+        std::printf("\n");
+    }
     int suspicious = 0, alerted = 0;
     for (size_t k = 1; k < s.critters().size(); ++k) {
         suspicious += s.critters()[k].meter.state() == Awareness::Suspicious;
         alerted += s.critters()[k].meter.state() == Awareness::Alerted;
     }
     std::printf("%s: %d of the map's critters in the fight; the Chosen One %s with %d of %d hit points%s; at the end %d "
-                "critters suspicious, %d alerted; %d frames, %d objects without art\n",
+                "critters suspicious, %d alerted; %d frames, at most %d objects without art in a frame\n",
                 argv[2], added, s.critters()[0].alive() ? "stands" : "falls", std::max(0, s.critters()[0].hitPoints),
                 s.critters()[0].maxHitPoints, sneak ? (s.critters()[0].tile == goal ? ", at the far end" : ", short of the far end") : "",
                 suspicious, alerted, frames, missing);

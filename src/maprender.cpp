@@ -150,6 +150,7 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
     HexGrid grid;
     std::vector<Sprite> sprites;
     missing_ = 0;
+    missingFids_.clear();
     fallbacks_ = 0;
     const auto& squares = map.squares[elevation];
     auto addSquares = [&](bool roof) {
@@ -187,6 +188,7 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
             const Frm* f = objectArt(o->fid);
             if (!f) {
                 ++missing_;
+                missingFids_.push_back(o->fid);
                 continue;
             }
             const int rot = std::clamp(int(o->rotation), 0, 5);

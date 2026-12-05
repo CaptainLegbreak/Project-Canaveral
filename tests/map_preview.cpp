@@ -84,5 +84,11 @@ int main(int argc, char** argv) {
     }
     std::printf("%s elevation %d: %dx%d, %zu objects, %d without art\n", argv[2], elevation, img.width, img.height,
                 contents.objects[elevation].size(), r.missingArt());
+    for (const MapObject& o : contents.objects[elevation])
+        for (int32_t fid : r.missingFids())
+            if (o.fid == fid) {
+                std::printf("  no art: fid 0x%08x pid 0x%08x tile %d\n", unsigned(o.fid), unsigned(o.pid), o.tile);
+                break;
+            }
     return 0;
 }

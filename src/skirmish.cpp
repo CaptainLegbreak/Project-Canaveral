@@ -167,6 +167,10 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
         }
     } else {
         animate(v, 20);  // falls back, dead
+        // What it carried falls where it fell.
+        for (auto& [pid, n] : v.inventory)
+            if (n > 0) ground_.push_back({v.tile, pid, n});
+        v.inventory.clear();
         if (attacker >= 0 && v.experience > 0 && factions_.hostile(critters_[attacker].faction, v.faction) &&
             critters_[attacker].faction != v.faction) {
             critters_[attacker].experienceEarned += v.experience;
@@ -242,17 +246,20 @@ void Skirmish::execute(int i, const AiDecision& d) {
             break;
         case AiAction::UseStimpak:
             --me.stimpaks;
+            if (me.stimpakPid >= 0 && --me.inventory[me.stimpakPid] <= 0) me.inventory.erase(me.stimpakPid);
             animate(me, 11);
             say(me.name + " uses a stimpak: " + applyDrug(me, me.stimpak, rng_));
             break;
         case AiAction::UseChem:
             --me.chems;
+            if (me.chemPid >= 0 && --me.inventory[me.chemPid] <= 0) me.inventory.erase(me.chemPid);
             animate(me, 11);
             me.usedChem = true;
             say(me.name + " takes " + me.chemName + ": " + applyDrug(me, me.chem, rng_));
             break;
         case AiAction::ThrowGrenade: {
             --me.grenades;
+            if (me.grenadePid >= 0 && --me.inventory[me.grenadePid] <= 0) me.inventory.erase(me.grenadePid);
             animate(me, 18);
             me.lastGrenade = time_;
             say(me.name + " throws a grenade");
@@ -383,6 +390,22 @@ void Skirmish::act(int i) {
         return;
     }
     execute(i, d);
+}
+
+std::vector<GroundItem> Skirmish::pickUp(int i) {
+    std::vector<GroundItem> took;
+    Critter& me = critters_[size_t(i)];
+    HexGrid g;
+    for (auto it = ground_.begin(); it != ground_.end();) {
+        if (g.validTile(it->tile) && g.distance(g.posOf(it->tile), g.posOf(me.tile)) <= 1) {
+            me.inventory[it->pid] += it->count;
+            took.push_back(*it);
+            it = ground_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    return took;
 }
 
 void Skirmish::step() {

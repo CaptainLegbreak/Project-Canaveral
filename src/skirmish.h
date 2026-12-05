@@ -4,6 +4,7 @@
 // over, and a balancing tool: run a fight many times and read the log.
 #pragma once
 
+#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -55,6 +56,10 @@ struct Critter {
     int goal = -1;          // the player's destination: walks there (sneaking or not) and fights only once hurt
     int sneakBonus = 0;     // trained Sneak on top of SPECIAL
     int stimpaks = 0, grenades = 0, chems = 0;
+    // Everything it carries (item prototype -> count), which it drops where it falls; the prototypes of the
+    // stimpaks, chems and grenades it uses, so using one takes it out of the pack.
+    std::map<int32_t, int> inventory;
+    int32_t stimpakPid = -1, chemPid = -1, grenadePid = -1;
     // What those are (the defaults are Fallout 2's Stimpak, Buffout and Frag Grenade; loadout.h fills them from the
     // install's prototypes).
     DrugProto stimpak{{-2, 35, -1}, {10, 20, 0}};
@@ -86,6 +91,13 @@ struct Critter {
     bool fighting() const { return alive() && !escaped() && !beaten; }
 };
 
+// Items lying on the ground: dropped by the fallen, waiting to be picked up.
+struct GroundItem {
+    int tile = -1;
+    int32_t pid = 0;
+    int count = 0;
+};
+
 struct SkirmishEvent {
     float time;
     std::string text;
@@ -112,8 +124,12 @@ public:
     float run(float seconds);
 
     const std::vector<Critter>& critters() const { return critters_; }
+    Critter& critter(int i) { return critters_[size_t(i)]; }
     Factions& factions() { return factions_; }
     const std::vector<SkirmishEvent>& log() const { return log_; }
+    std::vector<GroundItem>& ground() { return ground_; }
+    // A critter picks up everything lying on its hex (or next to it); returns what it took.
+    std::vector<GroundItem> pickUp(int critter);
     float time() const { return time_; }
     // Factions still with critters alive and fighting (not fled off).
     int sidesStanding() const;
@@ -138,6 +154,7 @@ private:
     std::vector<Critter> critters_;
     std::vector<float> moveTimer_;
     std::vector<SkirmishEvent> log_;
+    std::vector<GroundItem> ground_;
     std::mt19937 rng_;
     float time_ = 0;
     CombatTuning tuning_;

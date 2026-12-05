@@ -145,6 +145,29 @@ int main() {
     std::printf("shots in 30 s: %d, with Bonus Rate of Fire %d\n", plain, fast);
     CHECK(plain > 10 && fast > plain * 1.15);
 
+    // The fallen drop what they carried; the winner picks it up, minus what the loser used.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 4);
+        Critter a = raider("Raider Jo", g.tileOf({90, 110}));
+        a.faction = f.find("Raiders");
+        Critter v = gecko("Gecko", g.tileOf({93, 110}));
+        v.faction = f.find("Wildlife");
+        v.inventory = {{77, 2}, {88, 1}};
+        v.stimpaks = 1;
+        v.stimpakPid = 88;
+        v.packet.stimpakAtHealthPercent = 90;
+        v.packet.fleeAtHealthPercent = 0;
+        s.add(a);
+        s.add(v);
+        s.run(60.0f);
+        CHECK(!s.critters()[1].alive());
+        CHECK(s.ground().size() >= 1 && s.ground()[0].pid == 77 && s.ground()[0].count == 2);
+        bool usedStimpak = false;
+        for (const auto& e : s.log()) usedStimpak |= e.text.find("uses a stimpak") != std::string::npos;
+        CHECK(usedStimpak == (s.ground().size() == 1));  // a used stimpak isn't dropped
+    }
+
     // A fight to the knockout: nobody dies, the loser is beaten and the fight ends.
     {
         Factions f = Factions::canaveralDefaults();

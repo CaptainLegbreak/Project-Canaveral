@@ -66,6 +66,8 @@ public:
 
     // How many objects had no art the renderer could find, after the last render.
     int missingArt() const { return missing_; }
+    // The art ids of the objects the last render could not draw.
+    const std::vector<int32_t>& missingFids() const { return missingFids_; }
     // How many critters' animations had no art and were drawn standing instead, after the last render.
     int animationFallbacks() const { return fallbacks_; }
 
@@ -89,6 +91,7 @@ private:
     std::map<std::string, Frm> cache_;
     std::map<std::string, bool> failed_;
     int missing_ = 0;
+    std::vector<int32_t> missingFids_;
     int fallbacks_ = 0;
 };
 

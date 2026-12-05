@@ -121,7 +121,10 @@ std::vector<std::string> equipFromInventory(Critter& c, const MapObject& placed,
     const ItemProto *stim = nullptr, *chem = nullptr, *grenade = nullptr;
     std::vector<std::pair<const ItemProto*, int>> carried;
     for (const MapObject::Held& h : placed.inventory)
-        if (const ItemProto* p = items.byPid(h.object.pid)) carried.push_back({p, std::max(1, h.quantity)});
+        if (const ItemProto* p = items.byPid(h.object.pid)) {
+            carried.push_back({p, std::max(1, h.quantity)});
+            c.inventory[p->pid] += std::max(1, h.quantity);  // all of it goes in the pack, used or not
+        }
     for (auto& [p, n] : carried) {
         switch (p->kind) {
             case ItemKind::Weapon:
@@ -162,17 +165,22 @@ std::vector<std::string> equipFromInventory(Critter& c, const MapObject& placed,
     }
     if (stim) {
         c.stimpak = stim->drug;
-        c.stimpaks = stims + powder;
+        c.stimpakPid = stim->pid;
+        c.stimpaks = c.inventory[stim->pid];  // the kind it reaches for
+        (void)stims;
+        (void)powder;
         took.push_back(std::to_string(c.stimpaks) + " x " + stim->name);
     }
     if (chem) {
         c.chem = chem->drug;
         c.chemName = chem->name;
+        c.chemPid = chem->pid;
         c.chems = chems;
         took.push_back(std::to_string(chems) + " x " + chem->name);
     }
     if (grenade) {
         c.grenade = weaponFrom(*grenade);
+        c.grenadePid = grenade->pid;
         c.grenades = grenades;
         took.push_back(std::to_string(grenades) + " x " + grenade->name);
     }
