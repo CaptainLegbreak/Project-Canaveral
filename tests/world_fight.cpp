@@ -369,6 +369,13 @@ int main(int argc, char** argv) {
             ++artless;
             continue;
         }
+        // Fallout 2's named fights are super uniques (elites.h).
+        if (const SuperUnique* su = superUniqueFor(it->second->name)) {
+            makeSuperUnique(c, *su, monsterRng);
+            std::printf("  super unique %s:", c.name.c_str());
+            for (EliteMod m : su->mods) std::printf(" %s;", eliteModName(m));
+            std::printf(" level %d, %d life\n", c.level, c.maxHitPoints);
+        }
         c.tile = o.tile;
         c.facing = static_cast<HexDir>(std::clamp(o.object.rotation, 0, 5));
         // Children never fight (Fallout's kill type 2): bystanders whatever else is going on.
@@ -479,7 +486,10 @@ int main(int argc, char** argv) {
                 c.packet.usesGrenades = c.packet.usesChems = false;
                 c.packet.stimpakAtHealthPercent = 0;
                 c.packet.preferredRange = c.weapon.ranged ? std::min(c.weapon.range, 8) : 1;
-                if (packRank != EliteRank::Normal && elitesMade < packSize && c.faction != s.factions().find("Captives") &&
+                if (const SuperUnique* su = superUniqueFor(it->second->name)) {
+                    makeSuperUnique(c, *su, erng);
+                    std::printf("  super unique %s\n", c.name.c_str());
+                } else if (packRank != EliteRank::Normal && elitesMade < packSize && c.faction != s.factions().find("Captives") &&
                     it->second->killType != 2) {
                     std::vector<EliteMod> mods = packMods;
                     if (!c.weapon.ranged) mods.erase(std::remove(mods.begin(), mods.end(), EliteMod::MultipleShots), mods.end());

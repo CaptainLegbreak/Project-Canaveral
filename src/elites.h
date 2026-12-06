@@ -36,6 +36,17 @@ void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, st
 // staying the boss's own), without
 // the elite's extra life or level, and a name that says whose it is. Returns the modifier given (Count: none).
 EliteMod makeMinion(Critter& c, const std::string& bossName, const std::vector<EliteMod>& bossMods, std::mt19937& rng);
+// Super uniques (Diablo II's named bosses that are always where they are, with the same modifiers every game:
+// Bishibosh, Rakanishu, the Countess): Fallout 2's own named fights, by their critter prototypes' names. Each is a
+// unique boss with fixed modifiers and its own name and title, and drops as a unique does.
+struct SuperUnique {
+    const char* prototype;  // the critter prototype's name, exactly
+    const char* title;      // what it is called ("Metzger the Slaver")
+    std::vector<EliteMod> mods;
+};
+const std::vector<SuperUnique>& superUniqueList();
+const SuperUnique* superUniqueFor(const std::string& prototypeName);  // null when it isn't one
+void makeSuperUnique(Critter& c, const SuperUnique& su, std::mt19937& rng);
 // A unique boss's name: a Wasteland nickname and an epithet ("Rotgut the Unkillable").
 std::string uniqueMonsterName(const Critter& c, std::mt19937& rng);
 // Rolls `n` different modifiers (Multiple Shots only for a ranged attacker).

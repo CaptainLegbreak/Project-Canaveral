@@ -126,6 +126,17 @@ int main() {
         CHECK(got == EliteMod::FireEnchanted && m.weapon.loot.has(Property::FireDamage) && m.maxHitPoints == 30 && m.level == 4);
         CHECK(m.elite == 0 && m.name == "Rotgut's Raider" && m.resistance[size_t(DamageType::Fire)] >= 75);
     }
+    // Super uniques: Fallout 2's named fights with fixed modifiers and names.
+    {
+        std::mt19937 r4(3);
+        CHECK(superUniqueFor("Metzger") && !superUniqueFor("Raider") && superUniqueList().size() >= 15);
+        Critter metz;
+        metz.name = "Metzger";
+        metz.maxHitPoints = metz.hitPoints = 50;
+        makeSuperUnique(metz, *superUniqueFor("Metzger"), r4);
+        CHECK(metz.name == "Metzger the Slaver" && metz.elite == int(EliteRank::Unique) && metz.maxHitPoints == 200);
+        CHECK(metz.weapon.loot.has(Property::Slow));  // Cursed
+    }
     // Drops: elites drop more and better.
     CHECK(eliteDrops(EliteRank::Normal).dropPercent < eliteDrops(EliteRank::Champion).dropPercent &&
           eliteDrops(EliteRank::Unique).dropPercent >= 200 && eliteDrops(EliteRank::Legendary).minimumQuality == int(Quality::Legendary));

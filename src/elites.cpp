@@ -139,6 +139,45 @@ EliteMod makeMinion(Critter& c, const std::string& bossName, const std::vector<E
     return share;
 }
 
+const std::vector<SuperUnique>& superUniqueList() {
+    using M = EliteMod;
+    static const std::vector<SuperUnique> kList = {
+        {"Metzger", "Metzger the Slaver", {M::ExtraStrong, M::Cursed}},
+        {"Lo Pan", "Lo Pan, Master of the Shi", {M::ExtraFast, M::LightningEnchanted}},
+        {"Big Jesus Mordino", "Big Jesus Mordino", {M::ExtraStrong, M::StoneSkin}},
+        {"Mr. Salvatore", "Mr. Salvatore, the Don", {M::MultipleShots, M::Vampiric}},
+        {"John Bishop", "John Bishop, King of New Reno", {M::StoneSkin, M::ExtraStrong}},
+        {"Mother Deathclaw", "The Mother Deathclaw", {M::ExtraStrong, M::Berserk, M::StoneSkin}},
+        {"Keeng Ra'at", "Keeng Ra'at, King of the Rats", {M::ExtraFast, M::Vampiric}},
+        {"Mike the Masticator", "Mike the Masticator", {M::ExtraStrong, M::Berserk}},
+        {"Queen Alien", "The Alien Queen", {M::Glowing, M::ExtraStrong, M::StoneSkin}},
+        {"Vorpal Rat", "The Vorpal Rat", {M::ExtraFast, M::ExtraStrong, M::Cursed}},
+        {"Bridge Guardian", "The Bridge Guardian", {M::StoneSkin, M::Shielded, M::ExtraStrong}},
+        {"The Dragon", "The Dragon, Master of Kung Fu", {M::ExtraFast, M::FireEnchanted}},
+        {"Master Khung", "Master Khung", {M::ExtraFast, M::Cursed}},
+        {"Master Krall", "Master Krall", {M::ExtraStrong, M::StoneSkin}},
+        {"Sgt. Stark", "Sergeant Stark", {M::MultipleShots, M::Shielded}},
+        {"Mean Centaur", "The Mean Centaur", {M::Glowing, M::Vampiric}},
+        {"Nasty Floater", "The Nasty Floater", {M::Glowing, M::Cursed}},
+        {"Frank Horrigan", "Frank Horrigan, the Enclave's Monster",
+         {M::ExtraStrong, M::StoneSkin, M::Shielded, M::MultipleShots}},
+    };
+    return kList;
+}
+
+const SuperUnique* superUniqueFor(const std::string& name) {
+    for (const SuperUnique& su : superUniqueList())
+        if (name == su.prototype) return &su;
+    return nullptr;
+}
+
+void makeSuperUnique(Critter& c, const SuperUnique& su, std::mt19937& rng) {
+    std::vector<EliteMod> mods = su.mods;
+    if (!c.weapon.ranged) mods.erase(std::remove(mods.begin(), mods.end(), EliteMod::MultipleShots), mods.end());
+    makeElite(c, EliteRank::Unique, mods, rng);
+    c.name = su.title;  // its own name, not a rolled one
+}
+
 std::string uniqueMonsterName(const Critter& c, std::mt19937& rng) {
     static const char* kPeople[] = {"Rotgut", "Ironjaw", "Skullcap", "Grizzle", "Mad Dog", "Crusher", "Two-Bit",
                                     "Gutter", "Pockmark", "Slagg", "Scab", "Lockjaw", "Hacksaw", "Cinder", "Dusty",
