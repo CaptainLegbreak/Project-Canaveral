@@ -55,11 +55,14 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> b;
     // A random encounter: roll the table, pick its map.
     std::string mapName = argv[2];
+    // [out dir] "-": no frames drawn (balance sweeps); [hero level] after [uniques] (default 4).
+    const bool draw = std::string(argv[3]) != "-";
+    const int heroLevel = argc > 14 ? std::max(1, std::atoi(argv[14])) : 4;
     EncounterLibrary encounters;
     const EncounterEntry* rolled = nullptr;
     const EncounterTable* areaTable = nullptr;  // the table the encounter came from: its area level
     EncounterContext ectx;
-    ectx.playerLevel = 4;
+    ectx.playerLevel = heroLevel;
     std::vector<int> globals;
     std::mt19937 erng(argc > 10 ? unsigned(std::atoi(argv[10])) : 11u);  // [encounter seed] after the radius
     const bool trip = mapName.compare(0, 5, "trip:") == 0;
@@ -251,7 +254,7 @@ int main(int argc, char** argv) {
             std::printf("hero: %s\n", why.c_str());
             return 1;
         }
-        pc.addExperience(experienceForLevel(4));
+        pc.addExperience(experienceForLevel(heroLevel));
         pc.raiseSkill(weaponSkill, 1000);
         if (w) {
             pc.give(w->pid);
@@ -551,7 +554,7 @@ int main(int argc, char** argv) {
             me.goal = best;
             me.damageTaken = 0;  // walking, not fighting
         }
-        if (tick % 5) continue;
+        if (tick % 5 || !draw) continue;
         const Critter& me = s.critters()[0];
         const ScreenPos hp = g.centerOnScreen(g.posOf(me.tile));
         cam.x += (hp.x - cam.x) / 3;
