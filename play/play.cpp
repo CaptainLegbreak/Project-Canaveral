@@ -875,6 +875,16 @@ struct Game {
     std::vector<InvSpot> invSpots;
     std::map<int, std::pair<int, int>> gridPos;  // gear index -> its top-left cell in the pack
     int held = -1;                               // the gear index on the cursor, -1 none
+    // Diablo II's two weapon sets (W swaps): each a gear index, or -2 for the plain weapon the character started with.
+    std::array<int, 2> weaponSets{-2, -2};
+    int activeSet = 0;
+    void swapWeapons() {
+        weaponSets[size_t(activeSet)] = pc.wieldedGear() >= 0 ? pc.wieldedGear() : -2;
+        activeSet ^= 1;
+        const int g = weaponSets[size_t(activeSet)];
+        pc.wieldGear(g >= 0 && g < int(pc.gear().size()) ? g : -1);
+        refreshHero();
+    }
     struct Box { int slot, x, y, w, h; };
     static const std::vector<Box>& boxes() {
         static const std::vector<Box> b = {{kWeapon, 17, 45, 60, 116}, {kArmor, 132, 73, 60, 89}, {kHead, 132, 2, 60, 60},
@@ -895,6 +905,7 @@ struct Game {
         return pc.accessoryIn(slot);
     }
     bool isWorn(int g) const {
+        if (g >= 0 && weaponSets[size_t(activeSet ^ 1)] == g) return true;  // the other weapon set's
         for (const Box& b : boxes())
             if (wornIn(b.slot) == g) return true;
         return false;
@@ -962,6 +973,8 @@ struct Game {
             else if (b.slot == kWeapon && pc.wielded() >= 0) put(b.x, b.y, b.w, b.h, -2, pc.wielded());
             else if (b.slot == kArmor && pc.worn() >= 0) put(b.x, b.y, b.w, b.h, -3, pc.worn());
         }
+        // The weapon set tabs (I and II over the weapon box): the inactive one dimmed.
+        ui.shade(frame, px + (activeSet == 0 ? 47 : 17), py + 24, 29, 19, 110);
         packCells();  // gives new pickups a place
         int overflow = 0;
         for (size_t k = 0; k < gear.size(); ++k) {
@@ -1046,6 +1059,7 @@ struct Game {
         std::map<int, std::pair<int, int>> moved;
         for (const auto& [g, pos] : gridPos) moved[g > held ? g - 1 : g] = pos;
         gridPos = moved;
+        for (int& w : weaponSets) w = w == held ? -2 : w > held ? w - 1 : w;
         held = -1;
         drops.push_back(it);
         enc->fight->ground().push_back({enc->fight->critters()[0].tile, it.pid, 1, int(drops.size()) - 1});
@@ -1121,7 +1135,7 @@ struct Game {
                                "F1-F8: skill hotkeys    Mouse wheel: previous / next skill",
                                "1-4: use belt (1: stimpak)",
                                "I or B: inventory    C or A: character    T: skill tree (speed bar for now)",
-                               "M: message log    N: clear messages    Space: clear screen    Tab: automap",
+                               "M: message log  N: clear messages  Space: clear screen  Tab: automap  W: swap weapons",
                                "H: help    Esc: game menu (next encounter, exit)",
                                "",
                                "Elites: blue champions, gold uniques, orange legendary.",
@@ -1306,6 +1320,7 @@ int main(int argc, char** argv) {
                     if (k == SDLK_h) game.helpOpen = !game.helpOpen;
                     if (k == SDLK_m) game.logOpen = !game.logOpen;
                     if (k == SDLK_TAB) game.automap = !game.automap;
+                    if (k == SDLK_w) game.swapWeapons();
                     if (k == SDLK_n) game.messages.clear();
                     if (k == SDLK_SPACE) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = false;
                     if (k == SDLK_r) {
