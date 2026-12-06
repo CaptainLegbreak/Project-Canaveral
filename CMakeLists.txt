@@ -42,6 +42,7 @@ add_library(canaveral_core STATIC
     src/loot.cpp
     src/lootdata.cpp
     src/elites.cpp
+    src/monsters.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp
@@ -87,6 +88,9 @@ target_link_libraries(tactics_anims canaveral_core)
 # Combat on a Tactics map with Tactics characters: tactics_fight <Fallout 2> <Tactics core> <mission> <out dir> [s]
 add_executable(tactics_fight tests/tactics_fight.cpp)
 target_link_libraries(tactics_fight canaveral_core)
+add_executable(monsters_test tests/monsters_test.cpp)
+target_link_libraries(monsters_test canaveral_core)
+add_test(NAME monsters COMMAND monsters_test)
 add_executable(tactics_test tests/tactics_test.cpp)
 target_link_libraries(tactics_test canaveral_core)
 add_test(NAME tactics COMMAND tactics_test)

@@ -7,6 +7,7 @@
 #include "../src/dat.h"
 #include "../src/font.h"
 #include "../src/loadout.h"
+#include "../src/monsters.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
 
@@ -130,30 +131,28 @@ int main(int argc, char** argv) {
 
     Factions f = Factions::canaveralDefaults();
     Skirmish s(le, f, seed);
+    std::mt19937 monsterRng(seed);
     s.setLight(&light);
     s.setBarks(&packets);
     const int raiderTiles[2] = {start, near[0]};
     const char* raiderNames[2] = {"Raider Jo", "Raider Mag"};
     for (int k = 0; k < 2; ++k) {
-        Critter c = critterFrom(*raiderProto, CombatTuning{});
+        // A gunner monster (monsters.h), drawn with the pistol; nothing carried.
+        Critter c = makeMonster(*raiderProto, MonsterClass::Gunner, monsterRng);
         c.name = raiderNames[k];
         c.faction = f.find("Raiders");
         c.tile = raiderTiles[k];
-        c.weapon = weaponFrom(*pistol, items.byName("10mm JHP"));
-        c.weaponArt = pistol->weapon.animation;
-        c.skillBonus = raiderProto->skills[int(Skill::SmallGuns)];
-        // How a raider fights, from its own AI packet; it still carries grenades and chems to use.
+        c.weaponArt = c.weapon.animationCode = pistol->weapon.animation;
+        // How a raider fights, from its own AI packet.
         if (const FalloutAiPacket* fp = packets.byNumber(raiderProto->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
         c.falloutPacket = raiderProto->aiPacket;
-        c.packet.usesGrenades = c.packet.usesChems = true;
+        c.packet.usesGrenades = c.packet.usesChems = false;
+        c.packet.stimpakAtHealthPercent = 0;
         c.packet.preferredRange = std::max(c.packet.preferredRange, 6);
-        c.stimpaks = c.chems = c.grenades = 1;
-        if (const ItemProto* a = items.byName("Leather Armor")) wearArmor(c, *a);
-        if (const ItemProto* d = items.byName("Stimpak")) c.stimpak = d->drug;
         s.add(c);
     }
     for (int k = 0; k < 3; ++k) {
-        Critter c = critterFrom(*enemyProto, CombatTuning{});
+        Critter c = makeMonster(*enemyProto, monsterClassFor(*enemyProto), monsterRng);
         c.name = enemyProto->name + " " + std::to_string(k + 1);
         c.faction = f.find("Wildlife");
         c.tile = pack[k];
@@ -166,7 +165,6 @@ int main(int argc, char** argv) {
             c.packet.stimpakAtHealthPercent = 0;
         }
         c.falloutPacket = enemyProto->aiPacket;
-        c.secondsPerHex = 0.25f;
         s.add(c);
     }
 

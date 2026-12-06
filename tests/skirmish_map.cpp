@@ -5,6 +5,7 @@
 // Raiders and the enemy come from the install's critter prototypes when it has them.
 #include "../src/dat.h"
 #include "../src/loadout.h"
+#include "../src/monsters.h"
 #include "../src/pathing.h"
 #include "../src/skirmish.h"
 
@@ -101,6 +102,7 @@ int main(int argc, char** argv) {
     for (int seed = 1; seed <= seeds; ++seed) {
         Factions f = Factions::canaveralDefaults();
         Skirmish s(le, f, unsigned(seed));
+        std::mt19937 monsterRng{unsigned(seed)};
         s.setLight(&light);
         auto raider = [&](const char* name, int tile) {
             Critter c;
@@ -120,13 +122,15 @@ int main(int argc, char** argv) {
             if (raiderProto) {
                 const std::string nm = c.name;
                 const int faction = c.faction, at = c.tile;
-                c = critterFrom(*raiderProto, CombatTuning{});
+                // A gunner monster (monsters.h): set stats, nothing carried.
+                c = makeMonster(*raiderProto, MonsterClass::Gunner, monsterRng);
                 c.name = nm;
                 c.faction = faction;
                 c.tile = at;
-                c.skillBonus = raiderProto->skills[int(Skill::SmallGuns)];
-                c.packet.usesGrenades = c.packet.usesChems = true;
+                c.packet.usesGrenades = c.packet.usesChems = false;
+                c.packet.stimpakAtHealthPercent = 0;
                 c.packet.preferredRange = 6;
+                return c;
             }
             c.stimpaks = c.grenades = c.chems = 1;
             if (pistol) c.weapon = weaponFrom(*pistol, ammo);
@@ -152,12 +156,11 @@ int main(int argc, char** argv) {
             c.packet.callsForHelp = c.packet.fleesWhenOutmatched = false;
             c.secondsPerHex = 0.25f;
             if (enemyProto) {
-                Critter e2 = critterFrom(*enemyProto, CombatTuning{});
+                Critter e2 = makeMonster(*enemyProto, monsterClassFor(*enemyProto), monsterRng);
                 e2.name = enemyProto->name + " " + std::to_string(k + 1);
                 e2.faction = c.faction;
                 e2.tile = c.tile;
                 e2.packet = c.packet;
-                e2.secondsPerHex = c.secondsPerHex;
                 c = e2;
             }
             s.add(c);

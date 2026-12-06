@@ -6,6 +6,7 @@
 //        [squad's weapon, default Assault Rifle] [raiders' weapons, comma separated, default Hunting Rifle,10mm SMG,Spear]
 #include "../src/dat.h"
 #include "../src/loadout.h"
+#include "../src/monsters.h"
 #include "../src/protos.h"
 #include "../src/skirmish.h"
 #include "../src/tactics.h"
@@ -127,6 +128,7 @@ int main(int argc, char** argv) {
     if (!human) return 1;
     Factions f = Factions::canaveralDefaults();
     Skirmish s(world.level, f, 11);
+    std::mt19937 monsterRng(5);
     struct Look {
         std::string sprite;
         unsigned seed;
@@ -142,20 +144,17 @@ int main(int argc, char** argv) {
             bool taken = false;
             for (const Critter& c : s.critters()) taken |= c.tile == t;
             if (!(world.level.block[size_t(t)] & kBlockMove) && !taken && (k % 2 == 0)) {
-                Critter c = critterFrom(*human, CombatTuning{});
+                // A Diablo II monster (monsters.h): the weapon named only says gunner or brawler and what it is
+                // drawn holding; nothing is worn or carried.
+                const std::string wname = squad ? squadWeapon : raiderWeapons[size_t(added) % raiderWeapons.size()];
+                const ItemProto* w = items.byName(wname);
+                const int held = w ? w->weapon.animation : 0;
+                Critter c = makeMonster(*human, monsterClassFor(*human, held), monsterRng);
+                if (held && c.weaponArt) c.weaponArt = c.weapon.animationCode = held;
+                if (!c.weapon.ranged && held && held < 5) c.weapon.animationCode = held;  // a spear, a club
                 c.tile = t;
                 c.faction = faction;
                 c.facing = squad ? HexDir::E : HexDir::W;
-                const std::string wname = squad ? squadWeapon : raiderWeapons[size_t(added) % raiderWeapons.size()];
-                if (const ItemProto* w = items.byName(wname)) {
-                    const ItemProto* ammo = w->weapon.ammoPid >= 0 ? items.byPid(w->weapon.ammoPid) : nullptr;
-                    c.weapon = weaponFrom(*w, ammo);
-                    if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
-                }
-                // Armour that goes with the sprite drawn: the squad in metal, raiders in leather (tribals in none).
-                const char* armour = squad ? "Metal Armor" : (added % 3 == 2 ? nullptr : "Leather Armor");
-                if (armour)
-                    if (const ItemProto* a = items.byName(armour)) wearArmor(c, *a);
                 c.name = std::string(squad ? "Squad " : "Raider ") + std::to_string(added + 1);
                 s.add(c);
                 looks.push_back({squad ? "sprites/characters/metalmale.spr"
@@ -173,7 +172,7 @@ int main(int argc, char** argv) {
     };
     place(squadAt, 4, f.find("Player"), true);
     place(raidersAt, 5, f.find("Raiders"), false);
-    std::printf("%zu fighters (%s), squad with the %s\n", s.critters().size(), human->name.c_str(), squadWeapon.c_str());
+    std::printf("%zu fighters (%s as monsters), squad drawn with the %s\n", s.critters().size(), human->name.c_str(), squadWeapon.c_str());
 
     // Sprites.
     std::map<std::string, TacticsSprite> sprites;

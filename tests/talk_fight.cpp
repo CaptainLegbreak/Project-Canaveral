@@ -6,6 +6,7 @@
 #include "../src/aipackets.h"
 #include "../src/font.h"
 #include "../src/loadout.h"
+#include "../src/monsters.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
 #include "../src/scriptworld.h"
@@ -142,6 +143,7 @@ int main(int argc, char** argv) {
     const int bystanders = f.add("Bystanders");
     f.setStance(hostile, f.find("Player"), Stance::Hostile);
     Skirmish s(level.elevations[e], f, 3);
+    std::mt19937 monsterRng(3);
     s.setBarks(&packets);
     // Fights that start from a conversation are to the knockout, as Fallout's duels are; a fight to the death is the
     // speaker's script's call (not modelled yet).
@@ -171,7 +173,8 @@ int main(int argc, char** argv) {
         if (pidType(o.object.pid) != ObjType::Critter || o.elevation != e || o.destroyed || !o.visible || o.created) continue;
         auto it = byPid.find(o.object.pid);
         if (it == byPid.end()) continue;
-        Critter c = critterFrom(*it->second, CombatTuning{});
+        // A Diablo II monster of its kind (monsters.h): set stats, nothing carried.
+        Critter c = makeMonster(*it->second, monsterClassFor(*it->second, carriedWeaponAnimation(o.object, items)), monsterRng);
         c.tile = o.tile;
         const bool isSpeaker = ScriptWorld::kFirstObject + int(i) == speaker;
         // The speaker fights; the rest of its people stay out of it unless the speaker's shouts bring them in (they

@@ -21,6 +21,7 @@
 #include "../src/elites.h"
 #include "../src/itemlook.h"
 #include "../src/loot.h"
+#include "../src/monsters.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
@@ -151,6 +152,7 @@ int main(int argc, char** argv) {
     }
     Factions f = Factions::canaveralDefaults();
     Skirmish s(level.elevations[e], f, 7);
+    std::mt19937 monsterRng(97);  // monsters' rolled life
     s.setBarks(&packets);
     // Treasure: a monster the player's side kills may drop a weapon of its level with Diablo II style quality and
     // affixes (loot.h); the hero's Luck is magic find.
@@ -328,7 +330,11 @@ int main(int argc, char** argv) {
         // Critters this copy of the game has no art for (the international releases cut Fallout's children) are left
         // out, as the game leaves them: nothing that can't be seen takes part.
         if (radius > 0 && g.distance(g.posOf(o.tile), g.posOf(hero.tile)) > radius) continue;
-        Critter c = critterFrom(*it->second, CombatTuning{});
+        // A Diablo II monster of its kind (monsters.h): set stats for its level, nothing it carries worn or dropped;
+        // what it was placed holding only says whether it is a gunner.
+        const int heldArt = carriedWeaponAnimation(o.object, items);
+        Critter c = makeMonster(*it->second, monsterClassFor(*it->second, heldArt), monsterRng);
+        if (heldArt >= 5 && c.weaponArt) c.weaponArt = c.weapon.animationCode = heldArt;  // drawn with the gun it held
         if (!r.objectArt(c.fid)) {
             ++artless;
             continue;
@@ -343,17 +349,9 @@ int main(int argc, char** argv) {
         if (const FalloutAiPacket* fp = packets.byNumber(it->second->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
         c.falloutPacket = it->second->aiPacket;
         c.packet.callsForHelp = it->second->bodyType == 0;  // ants don't shout
-        // Armed with what it carries on the map.
-        const auto took = equipFromInventory(c, o.object, items);
-        c.packet.usesGrenades = c.grenades > 0;
-        c.packet.usesChems = c.chems > 0;
-        if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;
-        if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
-        if (!took.empty()) {
-            std::printf("  %s carries", c.name.c_str());
-            for (const std::string& t : took) std::printf(" %s;", t.c_str());
-            std::printf("\n");
-        }
+        c.packet.usesGrenades = c.packet.usesChems = false;
+        c.packet.stimpakAtHealthPercent = 0;
+        c.packet.preferredRange = c.weapon.ranged ? std::min(c.weapon.range, 8) : 1;
         c.wanderRadius = 3;
         s.add(c);
         ++added;
@@ -387,8 +385,8 @@ int main(int argc, char** argv) {
             const int packSize = packRank == EliteRank::Champion ? std::min<int>(3, int(living.size())) : 1;
             const auto packMods = rollEliteMods(packRank == EliteRank::Unique ? 3 : 1, true, erng);
             int elitesMade = 0;
-            // The dead the group left behind lie where the line says (or a little further out), with what they
-            // carried on the ground beside them.
+            // The dead the group left behind lie where the line says (or a little further out); what they carried
+            // isn't loot (only the item pool drops: monsters.h).
             for (const SpawnedCritter& sc : dead) {
                 auto it = byPid.find(sc.pid);
                 if (it == byPid.end()) continue;
@@ -396,7 +394,7 @@ int main(int argc, char** argv) {
                 const int away = sc.distance > 0 ? sc.distance : distance + 3;
                 const auto at = placeGroup(one, 1, hero.tile, away, freeHex, erng);
                 if (at.empty()) continue;
-                Critter c = critterFrom(*it->second, CombatTuning{});
+                Critter c = makeMonster(*it->second, monsterClassFor(*it->second), monsterRng);
                 if (!r.objectArt(c.fid)) continue;
                 c.tile = at[0];
                 taken.push_back(c.tile);
@@ -405,14 +403,22 @@ int main(int argc, char** argv) {
                 c.animation = 20;  // lying where it fell
                 c.animationTime = 100;
                 s.add(c);
-                for (const auto& [pid, count] : sc.items) s.ground().push_back({c.tile, pid, count});
                 std::printf("  a dead %s (%s)\n", c.name.c_str(), grp->name.c_str());
             }
             for (size_t k = 0; k < tiles.size() && k < living.size(); ++k) {
                 taken.push_back(tiles[k]);
                 auto it = byPid.find(living[k].pid);
                 if (it == byPid.end()) continue;
-                Critter c = critterFrom(*it->second, CombatTuning{});
+                MapObject carried;
+                for (const auto& [pid, count] : living[k].items) {
+                    MapObject::Held h;
+                    h.quantity = count;
+                    h.object.pid = pid;
+                    carried.inventory.push_back(h);
+                }
+                const int heldArt = carriedWeaponAnimation(carried, items);
+                Critter c = makeMonster(*it->second, monsterClassFor(*it->second, heldArt), monsterRng);
+                if (heldArt >= 5 && c.weaponArt) c.weaponArt = c.weapon.animationCode = heldArt;
                 if (!r.objectArt(c.fid)) continue;
                 c.tile = tiles[k];
                 c.facing = g.direction(g.posOf(c.tile), g.posOf(hero.tile));
@@ -426,14 +432,6 @@ int main(int argc, char** argv) {
                 if (const FalloutAiPacket* fp = packets.byNumber(it->second->aiPacket)) c.packet = toAiPacket(*fp, c.maxHitPoints);
                 c.falloutPacket = it->second->aiPacket;
                 c.packet.callsForHelp = person;
-                MapObject carried;
-                for (const auto& [pid, count] : living[k].items) {
-                    MapObject::Held h;
-                    h.quantity = count;
-                    h.object.pid = pid;
-                    carried.inventory.push_back(h);
-                }
-                const auto took = equipFromInventory(c, carried, items);
                 // Captives and the meek (an AI packet with no aggression, nothing in hand: the slavers' slaves) stay out
                 // of the group's ambush.
                 const FalloutAiPacket* own = packets.byNumber(it->second->aiPacket);
@@ -441,16 +439,15 @@ int main(int argc, char** argv) {
                 const bool meek = own && (own->aggression == 0 || own->name.find("Peasant") != std::string::npos ||
                                           own->name.find("Slave") != std::string::npos) &&
                                   own->name.find("Slaver") == std::string::npos;
-                if (rolled->ambush && person && meek && c.weapon.name == "unarmed") {
+                if (rolled->ambush && person && meek && heldArt == 0) {
                     // Captives: nobody's side, so neither their captors nor the player shoot them.
                     int captives = s.factions().find("Captives");
                     if (captives < 0) captives = s.factions().add("Captives");
                     c.faction = captives;
                 }
-                c.packet.usesGrenades = c.grenades > 0;
-                c.packet.usesChems = c.chems > 0;
-                if (c.stimpaks == 0) c.packet.stimpakAtHealthPercent = 0;
-                if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
+                c.packet.usesGrenades = c.packet.usesChems = false;
+                c.packet.stimpakAtHealthPercent = 0;
+                c.packet.preferredRange = c.weapon.ranged ? std::min(c.weapon.range, 8) : 1;
                 if (packRank != EliteRank::Normal && elitesMade < packSize && c.faction != s.factions().find("Captives") &&
                     it->second->killType != 2) {
                     std::vector<EliteMod> mods = packMods;
@@ -461,10 +458,11 @@ int main(int argc, char** argv) {
                     for (EliteMod m : mods) std::printf(" %s;", eliteModName(m));
                     std::printf("\n");
                 }
-                std::printf("  %s (%s, %s, level %d%s)", c.name.c_str(), grp->name.c_str(), own ? own->name.c_str() : "?",
-                            c.level, c.faction == s.factions().find("Captives") ? ", a captive" : c.faction == f.find("Settlers") ? ", stays out of it" : "");
-                for (const std::string& t : took) std::printf(" %s;", t.c_str());
-                std::printf("\n");
+                std::printf("  %s (%s, %s, level %d %s, %d life%s)\n", c.name.c_str(), grp->name.c_str(),
+                            own ? own->name.c_str() : "?", c.level, c.weapon.name.c_str(), c.maxHitPoints,
+                            c.faction == s.factions().find("Captives") ? ", a captive"
+                            : c.faction == f.find("Settlers")          ? ", stays out of it"
+                                                                       : "");
                 s.add(c);
                 ++added;
             }
