@@ -97,8 +97,9 @@ public:
     const std::vector<EncounterTable>& tables() const { return tables_; }
     size_t groupCount() const { return groups_.size(); }
     // Diablo II's area level for a table (the owner's ruling: monsters are Diablo II's): every monster met through
-    // it fights at this level whatever its own. The mean over the table's entries of each entry's mean monster level
-    // (`levelOf` gives a critter prototype's own level, from its experience); 1 when the table has no critters.
+    // it fights at this level whatever its own. The mean over the table's entries of each entry's mean monster level,
+    // stretched to Diablo II's spread (balance.h's stretchAreaLevel); `levelOf` gives a critter prototype's own level,
+    // from its experience. 1 when the table has no critters.
     int areaLevel(const EncounterTable& t, const std::function<int(int pid)>& levelOf) const;
 
     // Fills a group of `count` critters: the leaders (no ratio) and the dead first, then the rest by ratio.

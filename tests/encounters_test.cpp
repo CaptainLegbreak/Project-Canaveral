@@ -133,14 +133,15 @@ int main() {
         // Nowhere to stand: nobody placed.
         CHECK(placeGroup(grp, 3, me, 5, [](int) { return false; }, rng).empty());
     }
-    // Diablo II's area level: the mean of each entry's mean monster level (raiders level 6, dogs level 2 here).
+    // Diablo II's area level: the mean of each entry's mean monster level (raiders level 6, dogs level 2 here, about
+    // 4.5), stretched to Diablo II's spread: low, as an early area's.
     {
         const EncounterTable* t = lib.table("DstN");
         CHECK(t);
         if (t) {
             auto levelOf = [](int pid) { return pid == 16777225 ? 2 : 6; };
             const int area = lib.areaLevel(*t, levelOf);
-            CHECK(area >= 3 && area <= 6);
+            CHECK(area >= 2 && area <= 8);
         }
     }
     if (failures) return 1;

@@ -1,4 +1,5 @@
 // Fallout's NPCs as Diablo II monsters (monsters.h): kinds from prototypes, stats by level, nothing carried.
+#include "../src/balance.h"
 #include "../src/monsters.h"
 
 #include <cstdio>
@@ -58,6 +59,10 @@ int main() {
     // Area level: a rat in a level-20 area is a level-20 rat.
     const Critter rat = makeMonster(proto("Rat", 7, 1, 5), MonsterClass::Beast, rng, 20);
     CHECK(rat.level == 20 && rat.maxHitPoints > 40 && rat.experience > 5);
+    // Diablo II's spread of area levels from Fallout 2's narrow one: the start low, the end near 40, rising.
+    CHECK(stretchAreaLevel(3.0) == 1 && stretchAreaLevel(10.0) == 40 && stretchAreaLevel(12.0) == 40);
+    CHECK(stretchAreaLevel(5.0) < stretchAreaLevel(7.0) && stretchAreaLevel(7.0) < stretchAreaLevel(9.0));
+    CHECK(stretchAreaLevel(5.0) <= 10);
     if (failures) return 1;
     std::printf("monsters: ok\n");
     return 0;

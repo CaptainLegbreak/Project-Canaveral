@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     std::vector<uint8_t> b;
     // A random encounter: roll the table, pick its map.
     std::string mapName = argv[2];
-    // [out dir] "-": no frames drawn (balance sweeps); [hero level] after [uniques] (default 4).
+    // [out dir] "-": no frames drawn (balance sweeps); [hero level] after [uniques] (default 4), then [armour].
     const bool draw = std::string(argv[3]) != "-";
     const int heroLevel = argc > 14 ? std::max(1, std::atoi(argv[14])) : 4;
     EncounterLibrary encounters;
@@ -264,8 +264,10 @@ int main(int argc, char** argv) {
         const ItemProto* st = items.byName("Stimpak");
         if (!st) st = items.byName("Healing Powder");
         if (st) pc.give(st->pid, 3);
-        if (peopleHostile)
-            if (const ItemProto* a = items.byName("Metal Armor")) {
+        // [armour] after [hero level] (default Metal Armor when the people are hostile).
+        const std::string armourName = argc > 15 ? argv[15] : "Metal Armor";
+        if (peopleHostile || argc > 15)
+            if (const ItemProto* a = items.byName(armourName)) {
                 pc.give(a->pid);
                 pc.wear(a->pid);
             }

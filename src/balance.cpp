@@ -37,4 +37,12 @@ int characterLife(const Special& s, int level) {
     return b.lifeBase + b.lifePerEndurance * end + std::max(0, level - 1) * (b.lifePerLevel + end);
 }
 
+int stretchAreaLevel(double raw) {
+    const Balance& b = balance();
+    if (b.rules != Rules::Diablo2) return std::max(1, int(raw + 0.5));
+    const double t = std::clamp((raw - b.areaRawMin) / std::max(0.1, b.areaRawMax - b.areaRawMin), 0.0, 1.0);
+    return std::clamp(int(b.areaLevelMin + std::pow(t, b.areaCurve) * (b.areaLevelMax - b.areaLevelMin) + 0.5),
+                      b.areaLevelMin, b.areaLevelMax);
+}
+
 }  // namespace canaveral

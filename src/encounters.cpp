@@ -1,4 +1,6 @@
 #include "encounters.h"
+
+#include "balance.h"
 #include "hexgrid.h"
 
 #include <algorithm>
@@ -366,7 +368,7 @@ int EncounterLibrary::areaLevel(const EncounterTable& t, const std::function<int
                     if (!c.dead && (uint32_t(c.pid) >> 24) == 1) lv += levelOf(c.pid), ++n;
         if (n) sum += lv / n, ++entries;
     }
-    return entries ? std::max(1, int(sum / entries + 0.5)) : 1;
+    return entries ? stretchAreaLevel(sum / entries) : 1;
 }
 
 }  // namespace canaveral

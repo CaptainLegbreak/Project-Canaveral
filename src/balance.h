@@ -35,10 +35,18 @@ struct Balance {
     int monsterDamagePercent = 60;   // of their weapons' damage
     int monsterAttackPercent = 125;  // of their weapons' attack time (slower swings and shots than the hero's)
     bool monsterCriticals = false;   // Diablo II's monsters don't land critical hits
+    // Diablo II's spread of area levels (1 to about 40 over Normal) from Fallout 2's encounter tables, whose mean
+    // monster levels only run from about 3 to 10: stretched so the start stays low and the late game climbs.
+    double areaRawMin = 3.0, areaRawMax = 10.0, areaCurve = 1.5;
+    int areaLevelMin = 1, areaLevelMax = 40;
 };
 
 // The rules in force (one per game, like Iblis's other options).
 Balance& balance();
+
+// An area level from a table's mean monster level (encounters.h): Diablo II's spread under its rules, the mean itself
+// under Fallout 2's.
+int stretchAreaLevel(double meanMonsterLevel);
 
 int attackRating(int skillPercent, int level);
 int defenseRating(int armorClass, int level);

@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 # Diablo II balance sweep: for each Fallout 2 encounter table, a level-matched Chosen One (his level = the table's
-# Diablo II area level) with an assault rifle and metal armour fights six of its encounters with no frames drawn
+# Diablo II area level) with gear of his level (a hunting rifle and leather to a Gauss rifle and advanced power armour:
+# what a Diablo II character would have found by then) fights six of its encounters with no frames drawn
 # (world_fight with "-" for the out folder), and the survival rate and life left are reported.
 # Usage: balance_sweep.py <world_fight binary> <Fallout 2 folder> <table lookup names...>
 import os, re, subprocess, sys
 
+GEAR = [(8, 'Hunting Rifle', 'Leather Armor'), (16, 'Assault Rifle', 'Metal Armor'), (24, 'Laser Rifle', 'Combat Armor'),
+        (32, 'Plasma Rifle', 'Power Armor'), (99, 'M72 Gauss Rifle', 'Advanced Power Armor')]
+
 def run(binary, f2, table, seed, level):
-    r = subprocess.run([binary, f2, 'enc:' + table, '-', 'Assault Rifle', '60', 'walk', '65536', 'hostile', '0',
-                        str(seed), 'no', 'no', 'x', str(level)], capture_output=True, text=True, timeout=60)
+    weapon, armour = next((w, a) for top, w, a in GEAR if level < top)
+    r = subprocess.run([binary, f2, 'enc:' + table, '-', weapon, '60', 'walk', '65536', 'hostile', '0',
+                        str(seed), 'no', 'no', 'x', str(level), armour], capture_output=True, text=True, timeout=60)
     return r.stdout
 
 def main():
