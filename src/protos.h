@@ -81,6 +81,7 @@ struct ItemProto {
     // Canaveral's own items (canaveralitems.h): the Fallout Tactics item sprite whose inventory picture it shows
     // (a path inside spr-sprites_0.bos); empty for Fallout's items, which use inventoryFid.
     std::string picture;
+    int donorInventoryFid = -1;  // a Canaveral item's donor's inventory picture, for engines without the Tactics art
 };
 
 // A critter prototype (proto\critters\*.pro, named in critters.lst, names in pro_crit.msg): its base statistics and

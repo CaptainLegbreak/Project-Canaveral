@@ -43,6 +43,7 @@ int addCanaveralItems(ItemLibrary& items) {
         p.name = e.name;
         p.description = e.description;
         p.picture = e.picture;
+        p.donorInventoryFid = donor->inventoryFid;
         p.inventoryFid = -1;
         added += items.add(p) ? 1 : 0;
     }

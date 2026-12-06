@@ -918,8 +918,10 @@ struct Game {
 
     const Frm* inventoryArt(int32_t pid) {
         const ItemProto* p = items.byPid(pid);
-        if (!p || p->inventoryFid < 0) return nullptr;
-        const int index = p->inventoryFid & 0xFFF;
+        // Canaveral's own items (canaveralitems.h) wear their Fallout donor's picture here until the Tactics art is read.
+        const int fidUsed = p ? (p->inventoryFid >= 0 ? p->inventoryFid : p->donorInventoryFid) : -1;
+        if (fidUsed < 0) return nullptr;
+        const int index = fidUsed & 0xFFF;
         auto it = invArt.find(index);
         if (it != invArt.end()) return it->second.get();
         std::vector<uint8_t> b;
@@ -938,11 +940,11 @@ struct Game {
 
     // An item's Fallout picture fitted into a box (turned upright when the box is tall and the picture wide, as Diablo
     // II stands its weapons), in its unique's finish when it has one.
-    void drawItem(Image& img, int32_t pid, const LootItem* loot, int bx, int by, int bw, int bh) {
+    void drawItem(Image& img, int32_t pid, const LootItem* loot, int bx, int by, int bw, int bh, bool upright = true) {
         const Frm* f = inventoryArt(pid);
         if (!f) return;
         const FrmFrame& fr = f->directions[0][0];
-        const bool turn = bh > bw && fr.width > fr.height;
+        const bool turn = upright && bh > bw && fr.width > fr.height;  // Fallout's own menu keeps pictures as drawn
         const int sw = turn ? fr.height : fr.width, sh = turn ? fr.width : fr.height;
         const float scale = std::min({1.0f, float(bw - 4) / sw, float(bh - 4) / sh});
         const int dw = std::max(1, int(sw * scale)), dh = std::max(1, int(sh * scale));
@@ -1026,7 +1028,7 @@ struct Game {
         // Messages fade after eight seconds.
         const float t = float(SDL_GetTicks()) / 1000.0f;
         // Beside whichever panel is open (Diablo II keeps its messages clear of them).
-        if (charOpen && gearOpen) return;
+        if ((charOpen && gearOpen) || foOpen) return;  // the Fallout menu covers the middle of the screen
         const int mxText = charOpen ? 410 : 16;
         int y = kH - 120;
         for (auto it = messages.rbegin(); it != messages.rend() && y > kH - 220; ++it) {
@@ -1201,6 +1203,216 @@ struct Game {
             for (const InvSpot& sp : invSpots)
                 if (mx >= sp.x && mx < sp.x + sp.w && my >= sp.y && my < sp.y + sp.h)
                     ui.tooltip(frame, sp.x + sp.w / 2, sp.y, describe(sp.gear >= 0 ? &gear[size_t(sp.gear)] : nullptr, sp.pid));
+    }
+
+    // ---- The Fallout character menu (the owner's request, Dec 6): Fallout 2's character screen art (EDTRCRTE.FRM)
+    // holding SPECIAL with Fallout's counters (BIGNUM.FRM) and words, the worn weapon and armour in its two middle
+    // screens, the hero and his accessories in the big screen, the pack in the bottom-left box and the hovered piece
+    // described on the paper card, as Fallout describes things. Items keep the orientation Fallout draws them in.
+    bool foOpen = false;
+    int foScroll = 0;
+    const Frm* intrface(const char* name) {
+        auto it = foArt.find(name);
+        if (it != foArt.end()) return it->second.get();
+        std::vector<uint8_t> b;
+        auto f = std::make_unique<Frm>();
+        if (!master->read(std::string("ART\\INTRFACE\\") + name, &b) || !parseFrm(b, f.get()) || f->directions[0].empty()) f.reset();
+        const Frm* out = f.get();
+        foArt[name] = std::move(f);
+        return out;
+    }
+    std::map<std::string, std::unique_ptr<Frm>> foArt;
+    void blitFrm(Image& img, const FrmFrame& fr, int x, int y, int sx = 0, int sy = 0, int w = -1, int h = -1) {
+        const auto& pal = renderer->palette();
+        if (w < 0) w = fr.width;
+        if (h < 0) h = fr.height;
+        for (int yy = 0; yy < h; ++yy)
+            for (int xx = 0; xx < w; ++xx) {
+                const int tx = x + xx, ty = y + yy;
+                if (tx < 0 || ty < 0 || tx >= img.width || ty >= img.height) continue;
+                const uint8_t c = fr.pixels[size_t((sy + yy) * fr.width + sx + xx)];
+                if (!c) continue;
+                uint8_t* o = &img.rgb[size_t(ty * img.width + tx) * 3];
+                o[0] = pal[c].r, o[1] = pal[c].g, o[2] = pal[c].b;
+            }
+    }
+    void bigNumber(Image& img, int x, int y, int value, int digits) {  // Fallout's counter digits, 14 x 24 each
+        const Frm* f = intrface("BIGNUM.FRM");
+        if (!f) return;
+        value = std::clamp(value, 0, digits == 2 ? 99 : 999);
+        for (int k = digits - 1; k >= 0; --k, value /= 10) blitFrm(img, f->directions[0][0], x + k * 14, y, (value % 10) * 14, 0, 14, 24);
+    }
+    struct FoSlot { int slot, x, y, w, h; const char* name; };
+    static const std::vector<FoSlot>& foSlots() {  // positions on EDTRCRTE (640 x 480)
+        static const std::vector<FoSlot> v = {
+            {kWeapon, 188, 42, 132, 108, "Weapon"}, {kArmor, 188, 176, 132, 130, "Armor"},
+            {kHead, 372, 186, 33, 33, "Head"},      {kNeck, 407, 186, 33, 33, "Neck"},   {kHand, 442, 186, 33, 33, "Hand"},
+            {kRing, 477, 186, 33, 33, "Ring"},      {kRingSecond, 512, 186, 33, 33, "Ring"},
+            {kFeet, 547, 186, 33, 33, "Feet"},      {kCharm, 582, 186, 33, 33, "Charm"}};
+        return v;
+    }
+    static constexpr int kFoX = 80, kFoY = 40;
+    std::vector<int> foPack() const {  // the carried pieces not worn, in the order picked up
+        std::vector<int> out;
+        for (size_t k = 0; k < pc.gear().size(); ++k)
+            if (int(k) != held && !isWorn(int(k))) out.push_back(int(k));
+        return out;
+    }
+    void drawFalloutMenu(Image& frame, int mx, int my) {
+        const Frm* bg = intrface("EDTRCRTE.FRM");
+        if (!bg) return;
+        const int X = kFoX, Y = kFoY;
+        blitFrm(frame, bg->directions[0][0], X, Y);
+        const Rgb green{0, 220, 0}, dark{60, 40, 20}, amber{255, 200, 80};
+        const Critter& me = enc->fight->critters()[0];
+        const Special sp = pc.special();
+        // SPECIAL: Fallout's counters over the art's own, and its words beside them.
+        static const char* words[] = {"", "V.Bad", "Bad", "Poor", "Fair", "Average", "Good", "V.Good", "Great", "Excellent", "Heroic"};
+        const Stat order[] = {Stat::Strength, Stat::Perception, Stat::Endurance, Stat::Charisma, Stat::Intelligence, Stat::Agility, Stat::Luck};
+        for (int k = 0; k < 7; ++k) {
+            const int v = std::clamp(sp[order[k]], 1, 10);
+            bigNumber(frame, X + 59, Y + 38 + k * 33, v, 2);
+            if (haveFont) font.draw(frame, X + 100, Y + 43 + k * 33, words[v], green);
+        }
+        // The bottom-left counter: stimpaks; the big screen's: the level.
+        bigNumber(frame, X + 126, Y + 282, me.stimpaks, 2);
+        if (haveFont) font.draw(frame, X + 22, Y + 288, "Stimpaks", green);
+        bigNumber(frame, X + 522, Y + 228, pc.level(), 2);
+        // The top tabs: the weapon sets and closing.
+        if (haveFont) {
+            font.draw(frame, X + 84 - font.textWidth("WEAPONS I") / 2, Y + 10, "WEAPONS I", activeSet == 0 ? amber : green);
+            font.draw(frame, X + 194 - font.textWidth("WEAPONS II") / 2, Y + 10, "WEAPONS II", activeSet == 1 ? amber : green);
+            font.draw(frame, X + 277 - font.textWidth("CLOSE") / 2, Y + 10, "CLOSE", green);
+        }
+        // The hero in the big screen, turning slowly as Fallout's own character screen shows him.
+        {
+            const int fid = me.fid & 0xFFF;
+            const int dir = int(SDL_GetTicks() / 900) % 6;
+            const int32_t art = int32_t((1u << 24) | (uint32_t(me.weaponArt) << 12) | uint32_t(fid));
+            const Frm* f = renderer->objectArt(art);
+            if (!f) f = renderer->objectArt(int32_t((1u << 24) | uint32_t(fid)));
+            if (f && !f->directions[size_t(dir)].empty()) {
+                const FrmFrame& fr = f->directions[size_t(dir)][0];
+                blitFrm(frame, fr, X + 493 - fr.width / 2, Y + 168 - fr.height);
+            }
+            if (haveFont) {
+                font.draw(frame, X + 376, Y + 30, "Chosen One", green);
+                const std::string b = std::string(build.title).substr(0, std::string(build.title).find(' '));
+                font.draw(frame, X + 612 - font.textWidth(b), Y + 30, b, green);
+                font.draw(frame, X + 376, Y + 44, "HP " + std::to_string(std::max(0, me.hitPoints)) + "/" + std::to_string(me.maxHitPoints), green);
+                font.draw(frame, X + 376, Y + 58, "AC " + std::to_string(me.armorClass), green);
+                font.draw(frame, X + 376, Y + 72, "Caps " + std::to_string(caps), green);
+                const std::string xp = "XP " + std::to_string(pc.progress().experience);
+                font.draw(frame, X + 612 - font.textWidth(xp), Y + 44, xp, green);
+                const std::string nx = "Next " + std::to_string(experienceForLevel(pc.level() + 1));
+                font.draw(frame, X + 612 - font.textWidth(nx), Y + 58, nx, green);
+            }
+        }
+        // Worn pieces in their places, as Fallout draws them (no turning).
+        invSpots.clear();
+        const auto& gear = pc.gear();
+        int hoverGear = -10;
+        int32_t hoverPid = -1;
+        for (const FoSlot& sl : foSlots()) {
+            const int bx = X + sl.x, by = Y + sl.y;
+            if (sl.w < 60) {  // the small accessory sockets: a dark well with a thin olive edge
+                for (int yy = 0; yy < sl.h; ++yy)
+                    for (int xx = 0; xx < sl.w; ++xx) {
+                        const bool edge = xx == 0 || yy == 0 || xx == sl.w - 1 || yy == sl.h - 1;
+                        uint8_t* o = &frame.rgb[size_t((by + yy) * kW + bx + xx) * 3];
+                        const Rgb c = edge ? Rgb{110, 100, 60} : Rgb{12, 18, 10};
+                        o[0] = c.r, o[1] = c.g, o[2] = c.b;
+                    }
+            }
+            int g = wornIn(sl.slot);
+            int32_t pid = g >= 0 ? gear[size_t(g)].pid : -1;
+            if (g < 0 && sl.slot == kWeapon && pc.wielded() >= 0) g = -2, pid = pc.wielded();
+            if (g < 0 && sl.slot == kArmor && pc.worn() >= 0) g = -3, pid = pc.worn();
+            if (std::getenv("CANAVERAL_FO_DEBUG") && sl.slot == kWeapon)
+                std::fprintf(stderr, "weapon slot: gear %d pid %d art %d held %d\n", g, pid, inventoryArt(pid) != nullptr, held);
+            if (pid >= 0) drawItem(frame, pid, g >= 0 ? &gear[size_t(g)] : nullptr, bx, by, sl.w, sl.h, false);
+            else if (haveFont && sl.w >= 60) font.draw(frame, bx + sl.w / 2 - font.textWidth(sl.name) / 2, by + sl.h / 2 - 4, sl.name, {0, 120, 0});
+            if (mx >= bx && mx < bx + sl.w && my >= by && my < by + sl.h) hoverGear = g, hoverPid = pid;
+            invSpots.push_back({bx, by, sl.w, sl.h, g, pid});
+        }
+        // The pack: five across, two down in the bottom-left box; the wheel scrolls it.
+        const auto pack = foPack();
+        const int rows = int(pack.size() + 4) / 5;
+        foScroll = std::clamp(foScroll, 0, std::max(0, rows - 2));
+        for (int k = 0; k < 10; ++k) {
+            const size_t idx = size_t(foScroll * 5 + k);
+            if (idx >= pack.size()) break;
+            const int g = pack[idx];
+            const int bx = X + 46 + (k % 5) * 50, by = Y + 346 + (k / 5) * 55;
+            drawItem(frame, gear[size_t(g)].pid, &gear[size_t(g)], bx, by, 48, 53, false);
+            if (gear[size_t(g)].quality != Quality::Normal && haveFont) font.draw(frame, bx + 2, by + 2, "*", d2::qualityColour(int(gear[size_t(g)].quality)));
+            if (mx >= bx && mx < bx + 48 && my >= by && my < by + 53) hoverGear = g, hoverPid = gear[size_t(g)].pid;
+            invSpots.push_back({bx, by, 48, 53, g, gear[size_t(g)].pid});
+        }
+        if (haveFont && rows > 2) font.draw(frame, X + 300, Y + 440, std::to_string(foScroll + 1) + "/" + std::to_string(rows - 1), green);
+        // The card: what is under the cursor (or held), described in Fallout's dark ink.
+        int show = held >= 0 ? held : hoverGear;
+        if (haveFont && (show >= 0 || hoverPid >= 0)) {
+            const auto lines = describe(show >= 0 ? &gear[size_t(show)] : nullptr, show >= 0 ? gear[size_t(show)].pid : hoverPid);
+            int y = Y + 276;
+            for (size_t k = 0; k < lines.size() && y < Y + 432; ++k, y += 13) {
+                std::string t = lines[k].first;
+                if (t.size() > 44) t = t.substr(0, 44);
+                font.draw(frame, X + 356, y, t, k == 0 ? Rgb{120, 20, 10} : dark, {220, 190, 130});
+            }
+            if (const ItemProto* p = items.byPid(show >= 0 ? gear[size_t(show)].pid : hoverPid); p && y < Y + 420) {
+                // Fallout's own description of the base item, wrapped.
+                std::string text = p->description, line;
+                y += 6;
+                for (std::string word; !text.empty() && y < Y + 432;) {
+                    const size_t sp2 = text.find(' ');
+                    word = text.substr(0, sp2);
+                    text = sp2 == std::string::npos ? "" : text.substr(sp2 + 1);
+                    if (font.textWidth(line + " " + word) > 270) font.draw(frame, X + 356, y, line, dark, {220, 190, 130}), y += 12, line.clear();
+                    line += (line.empty() ? "" : " ") + word;
+                }
+                if (!line.empty() && y < Y + 432) font.draw(frame, X + 356, y, line, dark, {220, 190, 130});
+            }
+        }
+    }
+    // A click on the Fallout menu: the tabs, a worn piece or the pack taken up, a held piece put into its place.
+    void falloutMenuClick(int mx, int my) {
+        const int X = kFoX, Y = kFoY;
+        if (my >= Y && my < Y + 28) {
+            if (mx >= X + 18 && mx < X + 150 && activeSet != 0) swapWeapons();
+            if (mx >= X + 155 && mx < X + 232 && activeSet != 1) swapWeapons();
+            if (mx >= X + 236 && mx < X + 318) foOpen = false;
+            return;
+        }
+        const auto& gear = pc.gear();
+        if (held < 0) {
+            for (const InvSpot& sp : invSpots)
+                if (mx >= sp.x && mx < sp.x + sp.w && my >= sp.y && my < sp.y + sp.h && sp.gear >= 0) {
+                    const bool wasWorn = isWorn(sp.gear);
+                    pc.unequip(sp.gear);
+                    held = sp.gear;
+                    if (wasWorn) refreshHero();
+                    return;
+                }
+            return;
+        }
+        const LootItem& it = gear[size_t(held)];
+        for (const FoSlot& sl : foSlots()) {
+            if (mx < X + sl.x || mx >= X + sl.x + sl.w || my < Y + sl.y || my >= Y + sl.y + sl.h) continue;
+            const bool fits = sl.slot == kWeapon ? (it.slot & kWeapon) != 0
+                              : sl.slot == kArmor ? it.armor
+                              : sl.slot == kRingSecond ? it.slot == kRing
+                                                       : it.slot == sl.slot;
+            if (!fits) return;
+            const int before = wornIn(sl.slot);
+            const bool ok = sl.slot == kWeapon ? pc.wieldGear(held) : sl.slot == kArmor ? pc.wearGear(held) : pc.wearAccessoryIn(held, sl.slot);
+            if (!ok) return;
+            held = before >= 0 && before != held ? before : -1;
+            refreshHero();
+            return;
+        }
+        // Anywhere in the pack box puts it back in the pack.
+        if (mx >= X + 40 && mx < X + 300 && my >= Y + 340 && my < Y + 460) held = -1;
     }
 
     // A click in the inventory, Diablo II's way.
@@ -1495,14 +1707,19 @@ int main(int argc, char** argv) {
                     if (ev.button.button == SDL_BUTTON_LEFT) leftClick = true;
                     if (ev.button.button == SDL_BUTTON_RIGHT) rightClick = true;
                     break;
-                case SDL_MOUSEWHEEL: game.selected += ev.wheel.y > 0 ? -1 : 1; break;
+                case SDL_MOUSEWHEEL:
+                    if (game.foOpen && mx >= Game::kFoX && mx < Game::kFoX + 640 && my >= Game::kFoY && my < Game::kFoY + 480)
+                        game.foScroll += ev.wheel.y > 0 ? -1 : 1;  // the Fallout menu's pack
+                    else
+                        game.selected += ev.wheel.y > 0 ? -1 : 1;
+                    break;
                 case SDL_KEYDOWN: {
                     // Diablo II's default keys.
                     const SDL_Keycode k = ev.key.keysym.sym;
-                    const bool anyPanel = game.gearOpen || game.helpOpen || game.charOpen || game.skillsOpen || game.logOpen;
+                    const bool anyPanel = game.gearOpen || game.helpOpen || game.charOpen || game.skillsOpen || game.logOpen || game.foOpen;
                     if (k == SDLK_ESCAPE) {
                         if (game.menuOpen) game.menuOpen = false;
-                        else if (anyPanel) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = false;
+                        else if (anyPanel) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = game.foOpen = false;
                         else if (!game.enc->fight->critters()[0].alive()) nextEncounter();  // "Press ESC to continue"
                         else game.menuOpen = true;
                         break;
@@ -1522,15 +1739,15 @@ int main(int argc, char** argv) {
                         }
                     }
                     if (k == SDLK_1 && !game.enc->fight->quaff(0)) game.say("No stimpaks left.");
-                    if (k == SDLK_i || k == SDLK_b) game.gearOpen = !game.gearOpen;
-                    if (k == SDLK_c || k == SDLK_a) game.charOpen = !game.charOpen;
+                    if (k == SDLK_i || k == SDLK_b) game.foOpen = !game.foOpen;  // the Fallout character menu
+                    if (k == SDLK_c || k == SDLK_a) game.foOpen = !game.foOpen;
                     if (k == SDLK_s || k == SDLK_t) game.skillsOpen = !game.skillsOpen;
                     if (k == SDLK_h) game.helpOpen = !game.helpOpen;
                     if (k == SDLK_m) game.logOpen = !game.logOpen;
                     if (k == SDLK_TAB) game.automap = !game.automap;
                     if (k == SDLK_w) game.swapWeapons();
                     if (k == SDLK_n) game.messages.clear();
-                    if (k == SDLK_SPACE) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = false;
+                    if (k == SDLK_SPACE) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = game.foOpen = false;
                     if (k == SDLK_r) {
                         game.runToggle = !game.runToggle;
                         game.enc->fight->critter(0).running = game.runToggle;
@@ -1564,7 +1781,10 @@ int main(int argc, char** argv) {
             leftClick = rightClick = false;
         }
         // Clicks on the interface come first: the panels, the skill choice, the right skill button.
-        const bool overInventory = game.gearOpen && mx >= kW - 400 && mx < kW - 80 && my >= 60 && my < 492;
+        const bool overFallout = game.foOpen && mx >= Game::kFoX && mx < Game::kFoX + 640 && my >= Game::kFoY && my < Game::kFoY + 480;
+        if (overFallout && leftClick) game.falloutMenuClick(mx, my), leftClick = false;
+        if (overFallout) rightClick = false;
+        const bool overInventory = (game.gearOpen && mx >= kW - 400 && mx < kW - 80 && my >= 60 && my < 492) || overFallout;
         const bool overCharacter = game.charOpen && mx >= 80 && mx < 400 && my >= 60 && my < 492;
         const bool overPanel = my >= kH - 55 || (my >= kH - 104 && (mx < 117 || mx >= kW - 117));
         if (leftClick && overInventory) game.inventoryClick(mx, my), leftClick = false;
@@ -1588,21 +1808,25 @@ int main(int argc, char** argv) {
             autoClock += 0.016f;
             if (showPanels) {
                 const int phase = int(SDL_GetTicks() / 6000) % 7;
-                game.gearOpen = phase == 1, game.charOpen = phase == 2, game.skillsOpen = phase == 3;
+                game.gearOpen = false, game.charOpen = false, game.foOpen = phase == 1 || phase == 2, game.skillsOpen = phase == 3;
                 game.menuOpen = phase == 4, game.logOpen = phase == 5, game.helpOpen = phase == 6, game.showItems = true;
                 game.automap = phase == 0;
-                mx = phase == 1 ? kW - 400 + 18 + 15 : phase == 3 ? kW - 165 - 30 : 400, my = phase == 1 ? 60 + 255 + 15 : phase == 3 ? kH - 80 : 300;
+                mx = phase == 1 ? Game::kFoX + 70 : phase == 2 ? Game::kFoX + 250 : phase == 3 ? kW - 165 - 30 : 400, my = phase == 1 ? Game::kFoY + 370 : phase == 2 ? Game::kFoY + 90 : phase == 3 ? kH - 80 : 300;
             }
             // The inventory phase also moves a piece: up from the pack, into the weapon box, back to the pack.
-            if (showPanels && game.gearOpen && !game.pc.gear().empty()) {
+            if (showPanels && game.foOpen && !game.pc.gear().empty()) {
+                // The Fallout menu phase: a pack piece taken up, worn if it is a weapon, else put back.
                 static int step = 0;
-                const int px = kW - 400, py = 60;
+                const int X = Game::kFoX, Y = Game::kFoY;
                 if (step == 0 && game.held < 0 && !game.invSpots.empty()) {
                     for (const auto& sp : game.invSpots)
-                        if (sp.gear >= 0 && !game.isWorn(sp.gear)) { game.inventoryClick(sp.x + 2, sp.y + 2); break; }
+                        if (sp.gear >= 0 && !game.isWorn(sp.gear)) { game.falloutMenuClick(sp.x + 2, sp.y + 2); break; }
                     step = 1;
                 } else if (step == 1 && SDL_GetTicks() % 6000 > 3000) {
-                    if (game.held >= 0) game.inventoryClick(px + 18 + 29 * 8 + 5, py + 255 + 29 * 2 + 5);
+                    if (game.held >= 0) {
+                        if (game.pc.gear()[size_t(game.held)].slot & kWeapon) game.falloutMenuClick(X + 200, Y + 60);
+                        else game.falloutMenuClick(X + 100, Y + 400);
+                    }
                     step = 2;
                 }
             }
@@ -1756,6 +1980,7 @@ int main(int argc, char** argv) {
         if (game.automap) game.drawAutomap(frame);
         if (game.charOpen) game.drawCharacter(frame);
         if (game.gearOpen) game.drawInventory(frame, mx, my);
+        if (game.foOpen) game.drawFalloutMenu(frame, mx, my);
         game.drawPanel(frame, mx, my);
         game.skillHover = game.skillsOpen ? game.drawSkillChoice(frame, mx, my) : -1;
         game.drawHeld(frame, mx, my);
