@@ -120,13 +120,21 @@ int tacticsDrawingOrder(const TacticsBox& a, const TacticsBox& b);
 // Draws a scene of boxed pictures into `out` (its left/top: the view's corner on screen) in Tactics' order: the screen is
 // cut into 128-pixel squares and each square's pictures are sorted by their boxes (FreeFT's scene renderer), so a
 // cycle can only spoil one square. Each picture's left/top are on screen.
+constexpr uint8_t kTacticsFaded = 96;  // a cut-away wall's alpha (tacticsCutaway)
 struct TacticsSceneItem {
     TacticsBox box;
     const RgbaImage* image = nullptr;
     int x = 0, y = 0;  // where the picture's corner goes on screen
     uint8_t alpha = 255;  // 0: not drawn (cut away); less than 255: faded
 };
-void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items);
+// Diablo II's see-through circle: when given, faded pictures (alpha kTacticsFaded) fade only inside a circle round
+// the player on screen, fully at its middle and not at all at its edge, so a wall in front opens a soft window rather
+// than vanishing whole.
+struct TacticsSeeThrough {
+    int x = 0, y = 0;  // the circle's middle on screen
+    int radius = 60;
+};
+void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items, const TacticsSeeThrough* hole = nullptr);
 
 // The cutaway, after FreeFT's occluders (occluder_map.cpp), made automatic for Tactics' maps:
 //  - Roofs: each roof and whatever stands on it or above it (tiles touching it from its height up) is one occluder,
@@ -141,7 +149,6 @@ struct TacticsOccluders {
 };
 TacticsOccluders buildTacticsOccluders(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes);
 // The alpha for each placed tile with the player in `spectator` (255 shown, 0 cut away, kTacticsFaded faded).
-constexpr uint8_t kTacticsFaded = 96;
 std::vector<uint8_t> tacticsCutaway(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes,
                                     const TacticsOccluders& occluders, const TacticsBox& spectator);
 

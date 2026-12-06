@@ -1,6 +1,6 @@
 // Draws a Fallout Tactics mission map (.mis) from its tiles, in Tactics' drawing order (tactics.h), to a PPM.
 // Usage: tactics_map <Tactics core folder> <mission path inside a .bos, e.g. campaigns/missions/core/mission01.mis>
-//        <out.ppm> [scale down, default 2] [cutaway: "auto" puts the player inside the largest roofed building and
+//        <out.ppm> [scale down, default 2] [cutaway: "auto" puts the player inside the largest roofed building ("wall": behind a tall wall) and
 //        draws the area around them twice, as drawn plainly and with the cutaway (roof off, walls in front faded)]
 #include "../src/tactics.h"
 #include "../src/ziparchive.h"
@@ -74,7 +74,8 @@ int main(int argc, char** argv) {
                 mission.c_str(), map.tiles.size(), missing, map.placed.size(), scene.size(), map.sizeX, map.sizeY,
                 map.sizeZ, maxX - minX, maxY - minY);
     if (scene.empty()) return 1;
-    const bool cut = argc > 5 && std::string(argv[5]) == "auto";
+    const std::string mode = argc > 5 ? argv[5] : "";
+    const bool cut = mode == "auto" || mode == "wall";
     if (cut) {
         const TacticsOccluders occ = buildTacticsOccluders(map, types);
         // The largest roof; the player stands at its middle on the highest floor below it.
@@ -92,7 +93,26 @@ int main(int argc, char** argv) {
         for (const TacticsMap::Placed& p : map.placed)
             if (p.box.x <= cx && cx < p.box.ex && p.box.z <= cz && cz < p.box.ez && p.box.ey <= rb.y)
                 ground = std::max(ground, p.box.ey);
-        const TacticsBox spectator{cx - 2, ground, cz - 2, cx + 2, ground + 9, cz + 2};
+        TacticsBox spectator{cx - 2, ground, cz - 2, cx + 2, ground + 9, cz + 2};
+        if (mode == "wall") {
+            // "wall": the player outside, just behind the middle of the longest tall wall running along x.
+            int bestLen = 0;
+            for (const TacticsMap::Placed& p : map.placed) {
+                if (types[size_t(p.tile)] != TacticsTileType::Wall || p.box.y > 10 || p.box.ey - p.box.y < 12 || p.box.ez - p.box.z > 3)
+                    continue;
+                // Join the wall pieces in a row along x at this z.
+                int len = 0;
+                for (const TacticsMap::Placed& q : map.placed)
+                    if (types[size_t(q.tile)] == TacticsTileType::Wall && q.box.z == p.box.z && q.box.y == p.box.y &&
+                        std::abs(q.box.x - p.box.x) < 30)
+                        len += q.box.ex - q.box.x;
+                if (len > bestLen) {
+                    bestLen = len;
+                    spectator = {p.box.x, p.box.y, p.box.z - 6, p.box.x + 4, p.box.y + 9, p.box.z - 2};
+                }
+            }
+            std::printf("the player behind a wall at %d, %d, %d\n", spectator.x, spectator.y, spectator.z);
+        }
         std::printf("%zu roofed occluders; the player under the largest (%zu tiles) at %d, %d, %d\n",
                     occ.members.size(), most, cx, ground, cz);
         // The player: a red pillar the size of their box.
@@ -127,7 +147,9 @@ int main(int argc, char** argv) {
             view.left = marker.left - W / 2, view.top = marker.top - H / 2;
             view.width = W, view.height = H;
             view.pixels.assign(size_t(W) * H, Rgba{0, 0, 0, 255});
-            drawTacticsScene(view, items);
+            // The see-through circle round the player's middle.
+            const TacticsSeeThrough hole{marker.left + marker.width / 2, marker.top + marker.height / 2, 70};
+            drawTacticsScene(view, items, panel == 1 ? &hole : nullptr);
             for (int y = 0; y < H; ++y)
                 for (int x = 0; x < W; ++x) {
                     const Rgba p = view.pixels[size_t(y) * W + x];

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <cmath>
 #include <cctype>
 #include <cstring>
 #include <zlib.h>
@@ -501,7 +502,7 @@ int visit(const std::vector<int8_t>& graph, std::vector<std::array<int, 3>>& nod
 
 }  // namespace
 
-void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items) {
+void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items, const TacticsSeeThrough* hole) {
     const int kNode = 128;
     const int cols = (out.width + kNode - 1) / kNode, rows = (out.height + kNode - 1) / kNode;
     std::vector<std::vector<int>> cells(size_t(std::max(0, cols * rows)));
@@ -560,7 +561,16 @@ void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items
             for (int y = std::max(sy0, oy); y < std::min(sy1, oy + img.height); ++y)
                 for (int x = std::max(sx0, ox); x < std::min(sx1, ox + img.width); ++x) {
                     Rgba p = img.pixels[size_t(y - oy) * img.width + (x - ox)];
-                    if (it.alpha < 255) p.a = uint8_t(p.a * it.alpha / 255);
+                    if (it.alpha == kTacticsFaded && hole) {
+                        // Inside the circle: faded at its middle half, easing out to the edge.
+                        const float dx = float(x + out.left - hole->x), dy = float(y + out.top - hole->y);
+                        const float d = std::sqrt(dx * dx + dy * dy) / float(hole->radius);
+                        const float k = d <= 0.5f ? 0.0f : d >= 1.0f ? 1.0f : (d - 0.5f) / 0.5f;
+                        const float a = kTacticsFaded / 255.0f + (1.0f - kTacticsFaded / 255.0f) * k;
+                        p.a = uint8_t(p.a * a);
+                    } else if (it.alpha < 255) {
+                        p.a = uint8_t(p.a * it.alpha / 255);
+                    }
                     if (!p.a) continue;
                     Rgba& d = out.pixels[size_t(y) * out.width + x];
                     d = p.a == 255 ? p : blend(d, p);
