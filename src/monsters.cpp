@@ -92,7 +92,7 @@ Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng, 
     c.fid = p.fid;
     const int l = c.level;
     // Diablo II's monster levels: life grows fastest, then damage; attack rating and defense a little each level.
-    const float lifeMul = float(l + 3) / 4.0f, damageMul = float(l + 7) / 8.0f;
+    const float lifeMul = float(l + 5) / 6.0f, damageMul = float(l + 9) / 10.0f;
     const int life = std::uniform_int_distribution<int>(m.lifeMin, m.lifeMax)(rng);
     c.maxHitPoints = c.hitPoints = std::max(1, int(life * lifeMul + 0.5f));
     c.armorClass = m.armorClass + 2 * (l - 1);
