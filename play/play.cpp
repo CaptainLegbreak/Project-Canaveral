@@ -798,10 +798,81 @@ struct Game {
         return over;
     }
 
-    // The inventory (right, Diablo II's InvChar6): the worn pieces in their boxes and the pack in its grid.
-    // Returns the gear index under the mouse, -2 for the worn weapon, -3 the worn armour, -1 nothing.
+    // The inventory (right, Diablo II's InvChar6): the worn pieces in their boxes and the pack in its grid, handled as
+    // Diablo II's: click a piece to take it on the cursor, click a box or the grid to put it down (swapping with what
+    // was there), click the world to drop it.
     struct InvSpot { int x, y, w, h, gear; int32_t pid; };
     std::vector<InvSpot> invSpots;
+    std::map<int, std::pair<int, int>> gridPos;  // gear index -> its top-left cell in the pack
+    int held = -1;                               // the gear index on the cursor, -1 none
+    struct Box { int slot, x, y, w, h; };
+    static const std::vector<Box>& boxes() {
+        static const std::vector<Box> b = {{kWeapon, 17, 45, 60, 116}, {kArmor, 132, 73, 60, 89}, {kHead, 132, 2, 60, 60},
+                                           {kNeck, 205, 30, 30, 31},    {kHand, 17, 175, 60, 61}, {kRing, 91, 175, 30, 31},
+                                           {kRingSecond, 205, 175, 30, 31}, {kFeet, 248, 175, 60, 61}, {kCharm, 248, 45, 60, 117}};
+        return b;
+    }
+    static std::pair<int, int> cells(const LootItem& it) {  // a piece's size in the pack, by its kind
+        if (it.slot & kRanged) return {2, 3};
+        if (it.slot & kMelee) return {1, 3};
+        if (it.armor) return {2, 3};
+        if (it.slot & (kHead | kHand | kFeet)) return {2, 2};
+        return {1, 1};
+    }
+    int wornIn(int slot) const {
+        if (slot == kWeapon) return pc.wieldedGear();
+        if (slot == kArmor) return pc.wornGear();
+        return pc.accessoryIn(slot);
+    }
+    bool isWorn(int g) const {
+        for (const Box& b : boxes())
+            if (wornIn(b.slot) == g) return true;
+        return false;
+    }
+    // The pack's cells taken, leaving out one piece (the one being moved).
+    std::array<std::array<int, 10>, 4> packCells(int except = -1) {
+        std::array<std::array<int, 10>, 4> used;
+        for (auto& row : used) row.fill(-1);
+        // Pieces without a place yet get the first that fits (new pickups).
+        for (size_t k = 0; k < pc.gear().size(); ++k) {
+            const int g = int(k);
+            if (g == held || isWorn(g)) {
+                gridPos.erase(g);
+                continue;
+            }
+            if (gridPos.count(g)) continue;
+            const auto [cw, ch] = cells(pc.gear()[k]);
+            const auto taken = placedCells();  // what is placed so far
+            for (int gx = 0; gx + cw <= 10 && !gridPos.count(g); ++gx)
+                for (int gy = 0; gy + ch <= 4 && !gridPos.count(g); ++gy) {
+                    bool free = true;
+                    for (int a = 0; a < cw; ++a)
+                        for (int b = 0; b < ch; ++b) free &= taken[size_t(gy + b)][size_t(gx + a)] < 0;
+                    if (free) gridPos[g] = {gx, gy};
+                }
+        }
+        for (const auto& [g, pos] : gridPos) {
+            if (g == except || g >= int(pc.gear().size())) continue;
+            const auto [cw, ch] = cells(pc.gear()[size_t(g)]);
+            for (int a = 0; a < cw; ++a)
+                for (int b = 0; b < ch; ++b)
+                    if (pos.second + b < 4 && pos.first + a < 10) used[size_t(pos.second + b)][size_t(pos.first + a)] = g;
+        }
+        return used;
+    }
+    std::array<std::array<int, 10>, 4> placedCells() {  // without placing anything new
+        std::array<std::array<int, 10>, 4> used;
+        for (auto& row : used) row.fill(-1);
+        for (const auto& [g, pos] : gridPos) {
+            if (g >= int(pc.gear().size())) continue;
+            const auto [cw, ch] = cells(pc.gear()[size_t(g)]);
+            for (int a = 0; a < cw; ++a)
+                for (int b = 0; b < ch; ++b)
+                    if (pos.second + b < 4 && pos.first + a < 10) used[size_t(pos.second + b)][size_t(pos.first + a)] = g;
+        }
+        return used;
+    }
+
     void drawInventory(Image& frame, int mx, int my) {
         const int px = kW - 80 - 320, py = 60;
         ui.panel(frame, 4, px, py);
@@ -809,73 +880,110 @@ struct Game {
         const auto& gear = pc.gear();
         auto put = [&](int bx, int by, int bw, int bh, int gearIndex, int32_t pid) {
             const LootItem* loot = gearIndex >= 0 ? &gear[size_t(gearIndex)] : nullptr;
-            if (loot) ui.fill(frame, px + bx, py + by, bw, bh, {0, 0, 50});  // Diablo II tints magic items' boxes; ours all blue
+            if (loot && loot->quality != Quality::Normal) ui.fill(frame, px + bx, py + by, bw, bh, {0, 0, 50});  // magic's blue
             drawItem(frame, pid, loot, px + bx, py + by, bw, bh);
             invSpots.push_back({px + bx, py + by, bw, bh, gearIndex, pid});
         };
-        // Worn: the weapon (left hand box), armour, and the accessories in Diablo II's helm, amulet, glove, ring and
-        // boot boxes; a charm in the shield box.
-        if (pc.wieldedGear() >= 0) put(17, 45, 60, 116, pc.wieldedGear(), gear[size_t(pc.wieldedGear())].pid);
-        else if (pc.wielded() >= 0) put(17, 45, 60, 116, -2, pc.wielded());
-        if (pc.wornGear() >= 0) put(132, 73, 60, 89, pc.wornGear(), gear[size_t(pc.wornGear())].pid);
-        else if (pc.worn() >= 0) put(132, 73, 60, 89, -3, pc.worn());
-        const struct { int slot, x, y, w, h; } boxes[] = {{kHead, 132, 2, 60, 60}, {kNeck, 205, 30, 30, 31},  {kHand, 17, 175, 60, 61},
-                                                          {kRing, 91, 175, 30, 31}, {kRingSecond, 205, 175, 30, 31}, {kFeet, 248, 175, 60, 61},
-                                                          {kCharm, 248, 45, 60, 117}};
-        std::vector<int> worn{pc.wieldedGear(), pc.wornGear()};
-        for (const auto& b : boxes) {
-            const int g = pc.accessoryIn(b.slot);
-            if (g >= 0) put(b.x, b.y, b.w, b.h, g, gear[size_t(g)].pid), worn.push_back(g);
+        // Worn: gear in Diablo II's boxes (the weapon in the left hand's, a charm in the shield's); the plain weapon and
+        // armour the character started with where no dropped piece is worn.
+        for (const Box& b : boxes()) {
+            const int g = wornIn(b.slot);
+            if (g >= 0) put(b.x, b.y, b.w, b.h, g, gear[size_t(g)].pid);
+            else if (b.slot == kWeapon && pc.wielded() >= 0) put(b.x, b.y, b.w, b.h, -2, pc.wielded());
+            else if (b.slot == kArmor && pc.worn() >= 0) put(b.x, b.y, b.w, b.h, -3, pc.worn());
         }
-        // The pack: the rest, placed first-fit in the 10 x 4 grid by a size from their kind.
-        std::array<std::array<bool, 10>, 4> used{};
+        packCells();  // gives new pickups a place
         int overflow = 0;
         for (size_t k = 0; k < gear.size(); ++k) {
-            if (std::find(worn.begin(), worn.end(), int(k)) != worn.end()) continue;
-            const LootItem& it = gear[k];
-            int cw = 1, ch = 1;
-            if (it.slot & kRanged) cw = 2, ch = 3;
-            else if (it.slot & kMelee) cw = 1, ch = 3;
-            else if (it.armor) cw = 2, ch = 3;
-            else if (it.slot & (kHead | kHand | kFeet)) cw = 2, ch = 2;
-            bool placed = false;
-            for (int gx = 0; gx + cw <= 10 && !placed; ++gx)
-                for (int gy = 0; gy + ch <= 4 && !placed; ++gy) {
-                    bool free = true;
-                    for (int a = 0; a < cw; ++a)
-                        for (int b = 0; b < ch; ++b) free &= !used[size_t(gy + b)][size_t(gx + a)];
-                    if (!free) continue;
-                    for (int a = 0; a < cw; ++a)
-                        for (int b = 0; b < ch; ++b) used[size_t(gy + b)][size_t(gx + a)] = true;
-                    put(18 + gx * 29, 255 + gy * 29, cw * 29 - 2, ch * 29 - 2, int(k), it.pid);
-                    placed = true;
-                }
-            if (!placed) ++overflow;
+            const int g = int(k);
+            if (g == held || isWorn(g)) continue;
+            auto it = gridPos.find(g);
+            if (it == gridPos.end()) {
+                ++overflow;
+                continue;
+            }
+            const auto [cw, ch] = cells(gear[k]);
+            put(18 + it->second.first * 29, 255 + it->second.second * 29, cw * 29 - 2, ch * 29 - 2, g, gear[k].pid);
         }
-        // Caps in the gold box.
+        // Where a held piece would go: Diablo II's green (fits) or red (doesn't) cells.
+        if (held >= 0) {
+            const auto [cw, ch] = cells(gear[size_t(held)]);
+            const int gx = (mx - px - 18) / 29 - (cw - 1) / 2, gy = (my - py - 255) / 29 - (ch - 1) / 2;
+            if (mx >= px + 18 && mx < px + 18 + 290 && my >= py + 255 && my < py + 255 + 116 && gx >= 0 && gy >= 0 && gx + cw <= 10 &&
+                gy + ch <= 4)
+                ui.shade(frame, px + 18 + gx * 29, py + 255 + gy * 29, cw * 29 - 2, ch * 29 - 2, 180);
+        }
         ui.text(frame, px + 112, py + 391, std::to_string(caps), d2::kWhite, true);
         if (overflow) ui.text(frame, px + 210, py + 391, "+" + std::to_string(overflow) + " more", d2::kGrey, true);
-        for (const InvSpot& sp : invSpots)
-            if (mx >= sp.x && mx < sp.x + sp.w && my >= sp.y && my < sp.y + sp.h) {
-                auto lines = describe(sp.gear >= 0 ? &gear[size_t(sp.gear)] : nullptr, sp.pid);
-                const bool isWorn = sp.gear < -1 || std::find(worn.begin(), worn.end(), sp.gear) != worn.end();
-                lines.push_back({isWorn ? "Worn" : "Click to use", d2::kGrey});
-                ui.tooltip(frame, sp.x + sp.w / 2, sp.y, lines);
-            }
+        if (held < 0)
+            for (const InvSpot& sp : invSpots)
+                if (mx >= sp.x && mx < sp.x + sp.w && my >= sp.y && my < sp.y + sp.h)
+                    ui.tooltip(frame, sp.x + sp.w / 2, sp.y, describe(sp.gear >= 0 ? &gear[size_t(sp.gear)] : nullptr, sp.pid));
     }
-    // Clicking in the pack: wield, wear or put on what was clicked.
+
+    // A click in the inventory, Diablo II's way.
     void inventoryClick(int mx, int my) {
-        for (const InvSpot& sp : invSpots) {
-            if (mx < sp.x || mx >= sp.x + sp.w || my < sp.y || my >= sp.y + sp.h || sp.gear < 0) continue;
-            const LootItem& it = pc.gear()[size_t(sp.gear)];
-            bool ok = false;
-            if (it.slot & kWeapon) ok = pc.wieldGear(sp.gear);
-            else if (it.armor) ok = pc.wearGear(sp.gear);
-            else ok = pc.wearAccessory(sp.gear);
-            say(std::string(ok ? "Now using " : "Can't use ") + it.name);
-            if (ok) refreshHero();
+        const int px = kW - 80 - 320, py = 60;
+        auto& gear = pc.gear();
+        if (held < 0) {  // take a piece up
+            for (const InvSpot& sp : invSpots)
+                if (mx >= sp.x && mx < sp.x + sp.w && my >= sp.y && my < sp.y + sp.h && sp.gear >= 0) {
+                    const bool wasWorn = isWorn(sp.gear);
+                    pc.unequip(sp.gear);
+                    gridPos.erase(sp.gear);
+                    held = sp.gear;
+                    if (wasWorn) refreshHero();
+                    return;
+                }
             return;
         }
+        const LootItem& it = gear[size_t(held)];
+        // Into a box: it must belong there; what was there comes up on the cursor.
+        for (const Box& b : boxes()) {
+            if (mx < px + b.x || mx >= px + b.x + b.w || my < py + b.y || my >= py + b.y + b.h) continue;
+            const bool fits = b.slot == kWeapon ? (it.slot & kWeapon) != 0
+                              : b.slot == kArmor ? it.armor
+                              : b.slot == kRingSecond ? it.slot == kRing
+                                                      : it.slot == b.slot;
+            if (!fits) return;
+            const int before = wornIn(b.slot);
+            bool ok = b.slot == kWeapon ? pc.wieldGear(held) : b.slot == kArmor ? pc.wearGear(held) : pc.wearAccessoryIn(held, b.slot);
+            if (!ok) return;
+            held = before >= 0 && before != held ? before : -1;
+            refreshHero();
+            return;
+        }
+        // Into the pack: at the cells under the cursor, swapping with a single piece already there.
+        const auto [cw, ch] = cells(it);
+        const int gx = (mx - px - 18) / 29 - (cw - 1) / 2, gy = (my - py - 255) / 29 - (ch - 1) / 2;
+        if (mx < px + 18 || my < py + 255 || gx < 0 || gy < 0 || gx + cw > 10 || gy + ch > 4) return;
+        const auto used = placedCells();
+        int under = -1;
+        for (int a = 0; a < cw; ++a)
+            for (int b = 0; b < ch; ++b) {
+                const int g = used[size_t(gy + b)][size_t(gx + a)];
+                if (g >= 0 && under >= 0 && g != under) return;  // two pieces in the way
+                if (g >= 0) under = g;
+            }
+        gridPos[held] = {gx, gy};
+        if (under >= 0) gridPos.erase(under);
+        held = under;
+    }
+    // Dropping the held piece on the ground at the hero's feet.
+    void dropHeld() {
+        if (held < 0 || !enc) return;
+        const LootItem it = pc.drop(held);
+        std::map<int, std::pair<int, int>> moved;
+        for (const auto& [g, pos] : gridPos) moved[g > held ? g - 1 : g] = pos;
+        gridPos = moved;
+        held = -1;
+        drops.push_back(it);
+        enc->fight->ground().push_back({enc->fight->critters()[0].tile, it.pid, 1, int(drops.size()) - 1});
+    }
+    void drawHeld(Image& frame, int mx, int my) {
+        if (held < 0) return;
+        const auto [cw, ch] = cells(pc.gear()[size_t(held)]);
+        drawItem(frame, pc.gear()[size_t(held)].pid, &pc.gear()[size_t(held)], mx - cw * 29 / 2, my - ch * 29 / 2, cw * 29, ch * 29);
     }
 
     // The character (left, Diablo II's InvChar6 frames 0-3), with SPECIAL in Diablo II's attribute boxes.
@@ -1165,6 +1273,11 @@ int main(int argc, char** argv) {
         const bool overCharacter = game.charOpen && mx >= 80 && mx < 400 && my >= 60 && my < 492;
         const bool overPanel = my >= kH - 55 || (my >= kH - 104 && (mx < 117 || mx >= kW - 117));
         if (leftClick && overInventory) game.inventoryClick(mx, my), leftClick = false;
+        // A piece on the cursor clicked onto the world falls at the hero's feet (Diablo II).
+        if (leftClick && game.held >= 0 && !overInventory && !(game.charOpen && mx < 400) && my < kH - 55) {
+            game.dropHeld();
+            leftClick = false;
+        }
         if ((leftClick || rightClick) && overCharacter) leftClick = rightClick = false;
         if (leftClick && mx >= kW - 165 && mx < kW - 117 && my >= kH - 48) game.skillsOpen = !game.skillsOpen, leftClick = false;
         if (leftClick && mx >= 117 && mx < 165 && my >= kH - 48) leftClick = false;
@@ -1183,6 +1296,19 @@ int main(int argc, char** argv) {
                 game.gearOpen = phase == 1, game.charOpen = phase == 2, game.skillsOpen = phase == 3;
                 game.menuOpen = phase == 4, game.logOpen = phase == 5, game.helpOpen = phase == 6, game.showItems = true;
                 mx = phase == 1 ? kW - 400 + 18 + 15 : phase == 3 ? kW - 165 - 30 : 400, my = phase == 1 ? 60 + 255 + 15 : phase == 3 ? kH - 80 : 300;
+            }
+            // The inventory phase also moves a piece: up from the pack, into the weapon box, back to the pack.
+            if (showPanels && game.gearOpen && !game.pc.gear().empty()) {
+                static int step = 0;
+                const int px = kW - 400, py = 60;
+                if (step == 0 && game.held < 0 && !game.invSpots.empty()) {
+                    for (const auto& sp : game.invSpots)
+                        if (sp.gear >= 0 && !game.isWorn(sp.gear)) { game.inventoryClick(sp.x + 2, sp.y + 2); break; }
+                    step = 1;
+                } else if (step == 1 && SDL_GetTicks() % 6000 > 3000) {
+                    if (game.held >= 0) game.inventoryClick(px + 18 + 29 * 8 + 5, py + 255 + 29 * 2 + 5);
+                    step = 2;
+                }
             }
             if (me.fighting() && me.hitPoints * 5 < me.maxHitPoints * 2) s.quaff(0);
             if (me.fighting() && me.orderAttack < 0 && me.orderAbility == AbilityId::Count) {
@@ -1334,6 +1460,7 @@ int main(int argc, char** argv) {
         if (game.gearOpen) game.drawInventory(frame, mx, my);
         game.drawPanel(frame, mx, my);
         game.skillHover = game.skillsOpen ? game.drawSkillChoice(frame, mx, my) : -1;
+        game.drawHeld(frame, mx, my);
         if (game.helpOpen) game.drawHelp(frame);
         if (!s.critters()[0].alive()) {
             game.ui.exocet.draw(frame, kW / 2 - game.ui.exocet.width("YOU HAVE DIED") / 2, 230, "YOU HAVE DIED", d2::kRed, game.ui.pal);

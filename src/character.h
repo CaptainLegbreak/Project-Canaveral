@@ -67,6 +67,11 @@ public:
     // (the second ring is worn in kRingSecond).
     bool wearAccessory(int index);
     int accessoryIn(int slot) const;
+    // Diablo II's hands-on inventory: an accessory into one slot (a ring into either ring slot), a piece taken off
+    // whatever slot holds it, and a piece let go of entirely (the gear after it moves down one index).
+    bool wearAccessoryIn(int index, int slot);
+    void unequip(int index);
+    LootItem drop(int index);
     // Puts on the best carried accessory for each slot (quality first, then how much it carries). Returns how many.
     int wearBestAccessories();
     // Picks the carried weapon (plain or dropped) that deals the most damage per second against nobody in particular

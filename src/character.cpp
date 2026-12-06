@@ -194,6 +194,34 @@ bool Character::wearAccessory(int index) {
     return true;
 }
 
+bool Character::wearAccessoryIn(int index, int slot) {
+    if (index < 0 || index >= int(gear_.size())) return false;
+    const int own = gear_[size_t(index)].slot;
+    if (!(own & kAccessory) || !(own == slot || (own == kRing && slot == kRingSecond))) return false;
+    unequip(index);
+    accessories_[slot] = index;
+    return true;
+}
+
+void Character::unequip(int index) {
+    if (wieldedGear_ == index) wieldedGear_ = -1;
+    if (wornGear_ == index) wornGear_ = -1;
+    for (auto it = accessories_.begin(); it != accessories_.end();)
+        it = it->second == index ? accessories_.erase(it) : std::next(it);
+}
+
+LootItem Character::drop(int index) {
+    if (index < 0 || index >= int(gear_.size())) return {};
+    unequip(index);
+    const LootItem out = gear_[size_t(index)];
+    gear_.erase(gear_.begin() + index);
+    auto shift = [index](int& g) { if (g > index) --g; };
+    shift(wieldedGear_);
+    shift(wornGear_);
+    for (auto& [slot, g] : accessories_) shift(g);
+    return out;
+}
+
 int Character::accessoryIn(int slot) const {
     auto it = accessories_.find(slot);
     return it == accessories_.end() ? -1 : it->second;
