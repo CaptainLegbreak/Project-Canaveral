@@ -1,12 +1,18 @@
 // Canaveral's real-time combat on a Fallout Tactics map with Tactics' own characters: the fight runs on hexes laid
 // over the map (tacticsworld.h), each fighter is drawn with a Tactics sprite playing the animation for what it does
-// (tacticsanim.h) in its own colours, in Tactics' drawing order, with the cutaway round the squad's leader. Fighters
+// (tacticsanim.h) in its own colours, in Tactics' drawing order, with the cutaway round the squad's leader: the
+// Chosen One, a level-6 character with the squad's weapon and metal armour. His kills drop from the item pool
+// (treasure.h), their names shown on the ground in their quality's colour. Fighters
 // are Fallout 2's critter prototypes with Fallout 2's weapons; frames go to the out folder, five a second.
 // Usage: tactics_fight <Fallout 2 folder> <Tactics core folder> <mission .mis path> <out dir> [seconds, default 30]
 //        [squad's weapon, default Assault Rifle] [raiders' weapons, comma separated, default Hunting Rifle,10mm SMG,Spear]
 #include "../src/dat.h"
+#include "../src/character.h"
+#include "../src/font.h"
 #include "../src/loadout.h"
+#include "../src/maprender.h"
 #include "../src/monsters.h"
+#include "../src/treasure.h"
 #include "../src/protos.h"
 #include "../src/skirmish.h"
 #include "../src/tactics.h"
@@ -129,6 +135,63 @@ int main(int argc, char** argv) {
     Factions f = Factions::canaveralDefaults();
     Skirmish s(world.level, f, 11);
     std::mt19937 monsterRng(5);
+    // The Chosen One: level 6, the squad's weapon and metal armour, three stimpaks (character.h).
+    Critter hero;
+    {
+        Special sp;
+        sp[Stat::Strength] = 7;
+        sp[Stat::Agility] = 7;
+        sp[Stat::Endurance] = 6;
+        sp[Stat::Charisma] = 4;
+        sp[Stat::Intelligence] = 6;
+        Character pc;
+        std::string why;
+        const ItemProto* w = items.byName(squadWeapon);
+        const Skill skill = w ? weaponFrom(*w).skill : Skill::SmallGuns;
+        if (!Character::create("Chosen One", sp, {}, {skill, Skill::Sneak, Skill::Speech}, &pc, &why)) {
+            std::printf("hero: %s\n", why.c_str());
+            return 1;
+        }
+        pc.addExperience(experienceForLevel(6));
+        pc.raiseSkill(skill, 1000);
+        if (w) {
+            pc.give(w->pid);
+            pc.wield(w->pid);
+            if (w->weapon.ammoPid >= 0) pc.give(w->weapon.ammoPid, 120);
+        }
+        if (const ItemProto* st = items.byName("Stimpak")) pc.give(st->pid, 3);
+        if (const ItemProto* a = items.byName("Metal Armor")) {
+            pc.give(a->pid);
+            pc.wear(a->pid);
+        }
+        hero = pc.fighting(items);
+        hero.name = "Chosen One";
+    }
+    // His kills' treasure, and the names lying on the ground.
+    LootTable lootTable;
+    lootTable.load(items);
+    TreasurePool treasure;
+    treasure.load(items, &lootTable);
+    std::mt19937 lootRng(17);
+    struct Label {
+        int tile;
+        std::string text;
+        Rgb colour;
+    };
+    std::vector<Label> labels;
+    s.setOnDeath([&](Skirmish& sk, const Critter& dead, int killer) {
+        if (dead.character || killer < 0 || !sk.critters()[size_t(killer)].character) return;
+        static const Rgb kQ[] = {{210, 210, 210}, {110, 110, 255}, {255, 255, 100}, {255, 160, 40}, {200, 180, 120}};
+        for (const TreasureDrop& d : treasure.roll(dead.level, EliteRank(dead.elite), 0, lootRng)) {
+            const ItemProto* p = items.byPid(d.pid);
+            const std::string text = d.equipment ? d.item.name : std::to_string(d.count) + " " + (p ? p->name : "?");
+            labels.push_back({dead.tile, text, d.equipment ? kQ[int(d.item.quality)] : Rgb{200, 200, 200}});
+            std::printf("  %s drops %s\n", dead.name.c_str(), text.c_str());
+        }
+    });
+    Font font;
+    bool haveFont = false;
+    if (master->read("FONT1.FON", &b)) haveFont = parseFon(b, &font);
     struct Look {
         std::string sprite;
         unsigned seed;
@@ -150,12 +213,13 @@ int main(int argc, char** argv) {
                 const ItemProto* w = items.byName(wname);
                 const int held = w ? w->weapon.animation : 0;
                 Critter c = makeMonster(*human, monsterClassFor(*human, held), monsterRng);
+                if (squad && added == 0) c = hero;  // the squad's leader: the player's character
                 if (held && c.weaponArt) c.weaponArt = c.weapon.animationCode = held;
                 if (!c.weapon.ranged && held && held < 5) c.weapon.animationCode = held;  // a spear, a club
                 c.tile = t;
                 c.faction = faction;
                 c.facing = squad ? HexDir::E : HexDir::W;
-                c.name = std::string(squad ? "Squad " : "Raider ") + std::to_string(added + 1);
+                if (!(squad && added == 0)) c.name = std::string(squad ? "Squad " : "Raider ") + std::to_string(added + 1);
                 s.add(c);
                 looks.push_back({squad ? "sprites/characters/metalmale.spr"
                                        : (added % 3 == 0 ? "sprites/characters/leathermale.spr"
@@ -295,15 +359,30 @@ int main(int argc, char** argv) {
             hole = {sx, sy, 70};
         }
         drawTacticsScene(view, items2, haveLeader ? &hole : nullptr);
+        // What lies on the ground, Diablo II's way: names in their quality's colour, stacked where they fell.
+        Image frame;
+        frame.width = W, frame.height = H;
+        frame.rgb.resize(size_t(W) * H * 3);
+        for (size_t k = 0; k < view.pixels.size(); ++k)
+            frame.rgb[k * 3] = view.pixels[k].r, frame.rgb[k * 3 + 1] = view.pixels[k].g, frame.rgb[k * 3 + 2] = view.pixels[k].b;
+        if (haveFont) {
+            std::map<int, int> stack;
+            for (const Label& l : labels) {
+                float x, z;
+                world.hexToWorld(l.tile, &x, &z);
+                int sx, sy;
+                tacticsWorldToScreen(int(x), std::max(0, world.groundOf(l.tile)), int(z), &sx, &sy);
+                const int row = stack[l.tile]++;
+                const int px = sx - view.left - font.textWidth(l.text) / 2, py = sy - view.top - 14 - row * (font.height + 2);
+                if (px >= 0 && py >= 0 && px + font.textWidth(l.text) < W && py + font.height < H) font.draw(frame, px, py, l.text, l.colour);
+            }
+        }
         char name[512];
         std::snprintf(name, sizeof name, "%s/t%04d.ppm", outDir.c_str(), frames++);
         std::FILE* out = std::fopen(name, "wb");
         if (!out) return 1;
         std::fprintf(out, "P6\n%d %d\n255\n", W, H);
-        for (const Rgba& p : view.pixels) {
-            const uint8_t px[3] = {p.r, p.g, p.b};
-            std::fwrite(px, 1, 3, out);
-        }
+        std::fwrite(frame.rgb.data(), 1, frame.rgb.size(), out);
         std::fclose(out);
     }
     int squadUp = 0, raidersUp = 0;
