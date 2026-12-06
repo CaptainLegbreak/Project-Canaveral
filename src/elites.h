@@ -31,6 +31,11 @@ const char* eliteRankName(EliteRank r);
 // Turns a monster into an elite of `rank` with `mods`: more life, a higher level, its modifiers' effects (on its
 // weapon's loot stats and its gear, which the combat already reads), and a name for a unique.
 void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, std::mt19937& rng);
+// A unique boss's minion (Diablo II's: the boss's followers share its power): the boss's enchantment (Fire or
+// Lightning Enchanted, Extra Fast, Cursed, in that order of preference; else its first modifier but its glow, an aura
+// staying the boss's own), without
+// the elite's extra life or level, and a name that says whose it is. Returns the modifier given (Count: none).
+EliteMod makeMinion(Critter& c, const std::string& bossName, const std::vector<EliteMod>& bossMods, std::mt19937& rng);
 // A unique boss's name: a Wasteland nickname and an epithet ("Rotgut the Unkillable").
 std::string uniqueMonsterName(const Critter& c, std::mt19937& rng);
 // Rolls `n` different modifiers (Multiple Shots only for a ranged attacker).

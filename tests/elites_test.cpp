@@ -115,6 +115,17 @@ int main() {
         makeElite(hell, EliteRank::Champion, {}, r2);
         CHECK(hell.immunity >= 0 && hell.resistance[size_t(hell.immunity)] == 100);
     }
+    // A unique's minions share its enchantment, not its life or level.
+    {
+        std::mt19937 r3(2);
+        Critter m;
+        m.name = "Raider";
+        m.level = 4;
+        m.maxHitPoints = m.hitPoints = 30;
+        const EliteMod got = makeMinion(m, "Rotgut", {EliteMod::StoneSkin, EliteMod::FireEnchanted}, r3);
+        CHECK(got == EliteMod::FireEnchanted && m.weapon.loot.has(Property::FireDamage) && m.maxHitPoints == 30 && m.level == 4);
+        CHECK(m.elite == 0 && m.name == "Rotgut's Raider" && m.resistance[size_t(DamageType::Fire)] >= 75);
+    }
     // Drops: elites drop more and better.
     CHECK(eliteDrops(EliteRank::Normal).dropPercent < eliteDrops(EliteRank::Champion).dropPercent &&
           eliteDrops(EliteRank::Unique).dropPercent >= 200 && eliteDrops(EliteRank::Legendary).minimumQuality == int(Quality::Legendary));

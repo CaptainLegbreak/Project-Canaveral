@@ -415,6 +415,7 @@ int main(int argc, char** argv) {
             const int packSize = packRank == EliteRank::Champion ? std::min<int>(3, int(living.size())) : 1;
             const auto packMods = rollEliteMods(packRank == EliteRank::Unique ? 3 : 1, true, erng);
             int elitesMade = 0;
+            std::string bossName;  // a unique boss's, for its minions
             // The dead the group left behind lie where the line says (or a little further out); what they carried
             // isn't loot (only the item pool drops: monsters.h).
             for (const SpawnedCritter& sc : dead) {
@@ -488,6 +489,12 @@ int main(int argc, char** argv) {
                     for (EliteMod m : mods) std::printf(" %s;", eliteModName(m));
                     if (c.immunity >= 0) std::printf(" immune to %s;", damageTypeName(DamageType(c.immunity)));
                     std::printf("\n");
+                    if (packRank == EliteRank::Unique) bossName = c.name;
+                } else if (packRank == EliteRank::Unique && !bossName.empty() && c.faction != s.factions().find("Captives") &&
+                           it->second->killType != 2) {
+                    // The boss's followers share its enchantment or aura (Diablo II's minions).
+                    const EliteMod shared = makeMinion(c, bossName, packMods, erng);
+                    if (shared != EliteMod::Count) std::printf("  %s shares %s\n", c.name.c_str(), eliteModName(shared));
                 }
                 std::printf("  %s (%s, %s, level %d %s, %d life%s)\n", c.name.c_str(), grp->name.c_str(),
                             own ? own->name.c_str() : "?", c.level, c.weapon.name.c_str(), c.maxHitPoints,

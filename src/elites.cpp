@@ -103,6 +103,42 @@ void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, st
     else if (rank == EliteRank::Legendary) c.name = "Legendary " + c.name;
 }
 
+EliteMod makeMinion(Critter& c, const std::string& bossName, const std::vector<EliteMod>& bossMods, std::mt19937& rng) {
+    (void)rng;
+    EliteMod share = EliteMod::Count;
+    for (EliteMod want : {EliteMod::FireEnchanted, EliteMod::LightningEnchanted, EliteMod::ExtraFast, EliteMod::Cursed})
+        if (std::find(bossMods.begin(), bossMods.end(), want) != bossMods.end()) {
+            share = want;
+            break;
+        }
+    // Otherwise the boss's first modifier, except its glow: an aura is the boss's own (eight radiation auras round
+    // one hero would be no fight).
+    for (EliteMod m : bossMods)
+        if (share == EliteMod::Count && m != EliteMod::Glowing) share = m;
+    if (share == EliteMod::MultipleShots && !c.weapon.ranged) share = EliteMod::Count;
+    if (share != EliteMod::Count) {
+        // The modifier's effect alone: makeElite's extras (life, level, harder hits, name) are put back.
+        const Critter before = c;
+        std::mt19937 quiet(1);
+        makeElite(c, EliteRank::Champion, {share}, quiet);
+        c.maxHitPoints = before.maxHitPoints;
+        c.hitPoints = before.hitPoints;
+        c.level = before.level;
+        c.experience = before.experience;
+        c.elite = 0;
+        c.immunity = before.immunity;
+        // Only an enchantment's own element resistance stays (not Hell's immunity, which is the boss's alone).
+        auto res = before.resistance;
+        if (share == EliteMod::FireEnchanted) res[size_t(DamageType::Fire)] = std::max(res[size_t(DamageType::Fire)], 75);
+        if (share == EliteMod::LightningEnchanted)
+            res[size_t(DamageType::Electrical)] = std::max(res[size_t(DamageType::Electrical)], 75);
+        c.resistance = res;
+        c.weapon.loot.add(Property::EnhancedDamage, -25, -25);  // the elite's harder hits aren't a minion's
+    }
+    c.name = bossName + "'s " + c.name;
+    return share;
+}
+
 std::string uniqueMonsterName(const Critter& c, std::mt19937& rng) {
     static const char* kPeople[] = {"Rotgut", "Ironjaw", "Skullcap", "Grizzle", "Mad Dog", "Crusher", "Two-Bit",
                                     "Gutter", "Pockmark", "Slagg", "Scab", "Lockjaw", "Hacksaw", "Cinder", "Dusty",
