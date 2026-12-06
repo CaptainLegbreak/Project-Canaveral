@@ -97,6 +97,8 @@ Engine code that Iblis Engine doesn't have, kept in one module that builds and t
 | `tests/map_check` | Reads every map in your install and draws one elevation's floors and roofs | Developer tool |
 | `tests/data_check` | Reads every FRM in your own installs and reports any that fail | Developer tool |
 
+The skill lines (Diablo II's skill trees from Fallout's skills, perks as passives): [CANAVERAL_SKILLS.md](CANAVERAL_SKILLS.md).
+
 ## Steps
 
 1. **Fallout hex grid** (done).
