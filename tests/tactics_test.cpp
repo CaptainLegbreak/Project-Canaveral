@@ -91,6 +91,19 @@ int main() {
     CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Die, 7, DamageType::Normal, true) == "DeathRiddled");
     CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Pickup, 7).empty());
     CHECK(std::string(tacticsWeaponKind(9)) == "Minigun" && std::string(tacticsWeaponKind(0)).empty());
+    // Overlays and looks.
+    guy.sequences.push_back({"DeathFire", {0}, 0});
+    guy.sequences.push_back({"DeathFireOverlay", {0}, 0});
+    CHECK(tacticsOverlay(guy, "DeathFire") == "DeathFireOverlay" && tacticsOverlay(guy, "Death").empty());
+    const std::vector<Rgba> greys{{0, 0, 0, 255}, {128, 128, 128, 255}, {255, 255, 255, 128}};
+    const std::vector<Rgba> red = tintPalette(greys, {200, 40, 40, 255}, 1.0f);
+    CHECK(red.size() == 3 && red[0].r == 0 && red[1].r > red[1].g && red[2].a == 128);
+    CHECK(tintPalette(greys, {200, 40, 40, 255}, 0.0f)[1].g == 128);
+    const TacticsLook a = tacticsLook(7), b = tacticsLook(7);
+    CHECK(a.skin.r == b.skin.r && a.hair.g == b.hair.g && a.clothingStrength == b.clothingStrength);
+    int differ = 0;
+    for (unsigned k = 0; k < 20; ++k) differ += tacticsLook(k).skin.r != tacticsLook(k + 1).skin.r;
+    CHECK(differ >= 10);
     if (failures) return 1;
     std::printf("tactics: ok\n");
     return 0;

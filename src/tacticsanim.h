@@ -28,4 +28,26 @@ const char* tacticsWeaponKind(int falloutWeaponAnimation);
 std::string tacticsSequence(const TacticsSprite& sprite, TacticsStance stance, TacticsAction action,
                             int falloutWeaponAnimation, DamageType damage = DamageType::Normal, bool burst = false);
 
+// The sequence some of Tactics' sequences draw on top in step with them ("DeathFireOverlay" over "DeathFire": the
+// flames; a rocket's back-blast), or "" when there is none.
+std::string tacticsOverlay(const TacticsSprite& sprite, const std::string& sequence);
+
+// A character's colours: its skin, hair and clothing layers recoloured so a group of the same sprite doesn't look
+// like clones. Each layer's palette keeps its shading (light and dark stay where they are) and takes a new colour.
+struct TacticsLook {
+    Rgba skin{}, hair{}, clothing{};
+    float clothingStrength = 0;  // 0 keeps the sprite's own clothing
+};
+// A look from a seed: one of the human skin tones, a hair colour from black to grey (and the odd dyed one), and
+// clothing in a faded wasteland colour half the time.
+TacticsLook tacticsLook(unsigned seed);
+// A palette with every colour moved to `colour` at its own brightness, by `strength` (0 none, 1 all the way).
+std::vector<Rgba> tintPalette(const std::vector<Rgba>& palette, Rgba colour, float strength);
+// The three recoloured palettes for a collection (base layer left as it is), ready for composeTacticsFrame.
+struct TacticsLookPalettes {
+    std::vector<Rgba> skin, hair, clothing;
+    std::array<const std::vector<Rgba>*, 4> forCompose() const { return {nullptr, &skin, &hair, &clothing}; }
+};
+TacticsLookPalettes lookPalettes(const TacticsCollection& c, const TacticsLook& look);
+
 }  // namespace canaveral
