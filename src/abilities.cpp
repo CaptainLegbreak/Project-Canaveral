@@ -158,6 +158,30 @@ const std::vector<Ability>& abilityList() {
          "The target and the foes next to it turn on whoever is near for six seconds; not bosses (Confuse)."},
         {AbilityId::Teleport, "Teleport", SkillLine::Science, 200, 8, false,
          "A prototype jump: away from a foe when you shoot, beside it when you fight up close (Teleport)."},
+        {AbilityId::SneakAttack, "Sneak Attack", SkillLine::Infiltration, 25, 5, false,
+         "A strike at double damage, triple on a foe that hasn't seen you (Fallout's sneak criticals)."},
+        {AbilityId::SmokeBomb, "Smoke Bomb", SkillLine::Infiltration, 50, 8, false,
+         "Foes within four hexes lose you; for four seconds only those right beside you can find you (Cloak of Shadows)."},
+        {AbilityId::ShadowStep, "Shadow Step", SkillLine::Infiltration, 75, 7, false,
+         "A hop to the far side of a foe and a strike at 150% (Burst of Speed)."},
+        {AbilityId::Pickpocket, "Pickpocket", SkillLine::Infiltration, 100, 6, false,
+         "Lifts a stimpak off a foe next to you and leaves it reeling a moment."},
+        {AbilityId::StealthField, "Stealth Field", SkillLine::Infiltration, 150, 3, true,
+         "A Stealth Boy without the Stealth Boy: while on, only foes beside you can find you (Fade)."},
+        {AbilityId::MarkForDeath, "Mark for Death", SkillLine::Infiltration, 200, 8, false,
+         "The target takes 50% more from everyone for ten seconds (Amplify Damage)."},
+        {AbilityId::Tame, "Tame", SkillLine::Survival, 25, 12, false,
+         "A wasteland animal no higher in level than you joins you for good; one at a time (Summon Spirit Wolf)."},
+        {AbilityId::PoisonBlade, "Poison Blade", SkillLine::Survival, 50, 2, true,
+         "While on, every hit poisons (Poison Dagger)."},
+        {AbilityId::Snare, "Snare", SkillLine::Survival, 75, 6, false,
+         "A trap that holds a foe for three seconds and slows it after (Bear Trap)."},
+        {AbilityId::Scavenge, "Scavenge", SkillLine::Survival, 100, 0, false,
+         "The fallen sometimes give one more pick of treasure (Find Item).", true},
+        {AbilityId::PackLeader, "Pack Leader", SkillLine::Survival, 150, 2, true,
+         "An aura: your beasts and robots within six hexes hit 30% harder and heal (Heart of Wolverine)."},
+        {AbilityId::MysteriousStranger, "Mysterious Stranger", SkillLine::Survival, 200, 20, false,
+         "He appears and finishes a foe below half its life; not bosses (Fallout's own)."},
     };
     return kList;
 }
@@ -176,6 +200,8 @@ std::vector<AbilityId> abilitiesFor(const std::array<int, kSkillCount>& skills) 
 }
 
 int abilityBonusPercent(const Ability& a, int linePercent) { return std::max(0, linePercent - a.unlockPercent) / 5; }
+
+int scavengePercent(int survivalPercent) { return survivalPercent >= 100 ? 25 + (survivalPercent - 100) / 4 : 0; }
 
 int negotiateCapsPercent(int leadershipPercent) {
     return leadershipPercent >= 150 ? 150 + (leadershipPercent - 150) / 2 : 100;

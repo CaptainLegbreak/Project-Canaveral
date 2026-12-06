@@ -94,6 +94,18 @@ inline IconRef iconFor(AbilityId id) {
         case AbilityId::RadPulse: return {Ne, 52};           // Poison Nova
         case AbilityId::NeuralDisruptor: return {Ne, 30};    // Confuse
         case AbilityId::Teleport: return {So, 36};           // Teleport
+        case AbilityId::SneakAttack: return {As, 28};        // Cobra Strike
+        case AbilityId::SmokeBomb: return {As, 26};          // Cloak of Shadows
+        case AbilityId::ShadowStep: return {As, 14};         // Burst of Speed
+        case AbilityId::Pickpocket: return {Ba, 32};         // Find Item
+        case AbilityId::StealthField: return {As, 32};       // Fade
+        case AbilityId::MarkForDeath: return {Ne, 0};        // Amplify Damage
+        case AbilityId::Tame: return {Dr, 12};               // Summon Spirit Wolf
+        case AbilityId::PoisonBlade: return {Ne, 14};        // Poison Dagger
+        case AbilityId::Snare: return {As, 10};              // Shock Web
+        case AbilityId::Scavenge: return {Ba, 32};           // Find Item
+        case AbilityId::PackLeader: return {Dr, 30};         // Heart of Wolverine
+        case AbilityId::MysteriousStranger: return {As, 34}; // Shadow Warrior
         default: return {Generic, 2};                        // a plain attack
     }
 }

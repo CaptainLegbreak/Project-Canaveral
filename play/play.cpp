@@ -60,6 +60,8 @@ const Build kBuilds[] = {
     {"Scientist (Energy Weapons, Science)", "Laser Rifle", Skill::EnergyWeapons, SkillLine::EnergyWeapons, SkillLine::Science, 4, 7, 5, 4, 10, 6, 4},
     {"Heavy (Heavy Weapons, Engineering)", "Minigun", Skill::BigGuns, SkillLine::HeavyWeapons, SkillLine::Engineering, 9, 6, 8, 3, 5, 5, 4},
     {"Demolitionist (Demolitions, Guns)", "Desert Eagle .44", Skill::SmallGuns, SkillLine::Demolitions, SkillLine::Guns, 6, 7, 6, 4, 6, 7, 4},
+    {"Infiltrator (Infiltration, Melee)", "Combat Knife", Skill::Melee, SkillLine::Infiltration, SkillLine::Melee, 6, 7, 5, 4, 5, 9, 4},
+    {"Ranger (Survival, Guns)", "Hunting Rifle", Skill::SmallGuns, SkillLine::Survival, SkillLine::Guns, 6, 8, 6, 3, 5, 7, 5},
 };
 
 Skill lineSkill(SkillLine l) {
@@ -448,8 +450,16 @@ struct Game {
             if (dead.character || killer < 0) return;
             if (killer == 0 || sk.critters()[size_t(killer)].character) ++kills;
             const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]);
-            for (const TreasureDrop& d : treasure.roll(dead.level, EliteRank(dead.elite), mf, rng,
-                                                      negotiateCapsPercent(sk.critters()[0].linePercent[size_t(SkillLine::Leadership)]))) {
+            auto picks = treasure.roll(dead.level, EliteRank(dead.elite), mf, rng,
+                                       negotiateCapsPercent(sk.critters()[0].linePercent[size_t(SkillLine::Leadership)]));
+            // Scavenge (Survival): sometimes one more roll.
+            const Critter& hero = sk.critters()[0];
+            if (std::find(hero.abilities.begin(), hero.abilities.end(), AbilityId::Scavenge) != hero.abilities.end() &&
+                std::uniform_int_distribution<int>(1, 100)(rng) <= scavengePercent(hero.linePercent[size_t(SkillLine::Survival)])) {
+                const auto more = treasure.roll(dead.level, EliteRank(dead.elite), mf, rng);
+                picks.insert(picks.end(), more.begin(), more.end());
+            }
+            for (const TreasureDrop& d : picks) {
                 if (d.equipment) {
                     drops.push_back(d.item);
                     sk.ground().push_back({dead.tile, d.pid, 1, int(drops.size()) - 1});
@@ -1027,7 +1037,7 @@ int main(int argc, char** argv) {
     const char* autoEnv = std::getenv("CANAVERAL_AUTO");
     const char* shots = std::getenv("CANAVERAL_SHOTS");
     const bool showPanels = std::getenv("CANAVERAL_PANELS") != nullptr;
-    int chosen = autoEnv ? std::clamp(std::atoi(autoEnv) - 1, 0, 5) : -1;
+    int chosen = autoEnv ? std::clamp(std::atoi(autoEnv) - 1, 0, 7) : -1;
     float autoClock = 0, nextShot = 1.0f;
     int shotCount = 0, mx = 0, my = 0;
     while (chosen < 0) {
@@ -1036,16 +1046,16 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) return 0;
             if (ev.type == SDL_MOUSEMOTION) mx = ev.motion.x, my = ev.motion.y;
-            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym >= SDLK_1 && ev.key.keysym.sym <= SDLK_6) chosen = ev.key.keysym.sym - SDLK_1;
+            if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym >= SDLK_1 && ev.key.keysym.sym <= SDLK_8) chosen = ev.key.keysym.sym - SDLK_1;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) return 0;
             if (ev.type == SDL_MOUSEBUTTONDOWN) click = (ev.button.y - 200) / 40;
         }
-        if (click >= 0 && click < 6) chosen = click;
+        if (click >= 0 && click < 8) chosen = click;
         std::fill(frame.rgb.begin(), frame.rgb.end(), uint8_t(0));
         game.ui.exocet.draw(frame, kW / 2 - game.ui.exocet.width("FALLOUT CANAVERAL") / 2, 90, "FALLOUT CANAVERAL", d2::kGold, game.ui.pal);
         game.ui.centred(frame, kW / 2, 140, "Choose your character", d2::kWhite);
         const int over = (my - 200) / 40;
-        for (int k = 0; k < 6; ++k) {
+        for (int k = 0; k < 8; ++k) {
             const Rgb c = k == over && my >= 200 ? d2::kWhite : d2::kGrey;
             game.ui.centred(frame, kW / 2, 210 + k * 40, std::to_string(k + 1) + ".  " + kBuilds[k].title, c);
             game.ui.centred(frame, kW / 2, 228 + k * 40, kBuilds[k].weapon, d2::kGold, true);

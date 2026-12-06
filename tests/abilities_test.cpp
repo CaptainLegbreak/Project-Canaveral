@@ -449,6 +449,62 @@ int main() {
         s.critter(0).ap = 50;
         CHECK(s.useAbility(0, AbilityId::Overload, b2) && s.critters()[size_t(b2)].hitPoints < 90);
     }
+    // Infiltration and Survival.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 31);
+        Critter sneak = specialist(at(100, 100), Skill::Sneak, SkillLine::Infiltration, {"Combat Knife", 6, 14, 1, false, 1.0f, Skill::Melee});
+        sneak.faction = f.find("Player");
+        s.add(sneak);
+        Critter foe = dummy("Raider", at(101, 100));
+        foe.faction = f.find("Raiders");
+        foe.maxHitPoints = foe.hitPoints = 400;
+        foe.armorClass = 0;
+        s.add(foe);
+        Critter far = dummy("Far Raider", at(104, 100));
+        far.faction = f.find("Raiders");
+        s.add(far);
+        // Smoke: the far one loses us; only the adjacent one could still find us.
+        s.critter(2).target = 0;
+        CHECK(s.useAbility(0, AbilityId::SmokeBomb, 0) && s.critters()[0].hiddenSeconds > 0 && s.critters()[2].target == -1);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::MarkForDeath, 1) && s.critters()[1].doomedSeconds > 0);
+        bool hit = false;
+        for (int k = 0; k < 6 && !hit; ++k) {
+            s.critter(0).ap = 50;
+            s.useAbility(0, AbilityId::SneakAttack, 1);
+            hit = s.critters()[1].hitPoints < 400;
+        }
+        CHECK(hit);
+        s.critter(0).ap = 50;
+        const int stims = s.critters()[0].stimpaks;
+        CHECK(s.useAbility(0, AbilityId::Pickpocket, 1) && s.critters()[0].stimpaks == stims + 1);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::ShadowStep, 2));
+        CHECK(s.useAbility(0, AbilityId::StealthField, 0) && s.critters()[0].stealthField);
+    }
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 33);
+        Critter ranger = specialist(at(100, 100), Skill::Outdoorsman, SkillLine::Survival, {"Hunting Rifle", 8, 20, 10, true, 1.0f, Skill::SmallGuns});
+        ranger.faction = f.find("Player");
+        s.add(ranger);
+        Critter dog = dummy("Wild Dog", at(103, 100));
+        dog.kind = CreatureKind::Animal;
+        dog.faction = f.find("Wildlife");
+        s.add(dog);
+        Critter raider = dummy("Raider", at(104, 102));
+        raider.faction = f.find("Raiders");
+        raider.maxHitPoints = 100, raider.hitPoints = 40;
+        s.add(raider);
+        CHECK(s.useAbility(0, AbilityId::Tame, 1) && s.critters()[1].faction == s.critters()[0].faction && s.critters()[1].summoner == 0);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::Snare, 2) && s.critters()[2].stagger >= 3.0f);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::MysteriousStranger, 2) && !s.critters()[2].alive());
+        CHECK(s.useAbility(0, AbilityId::PoisonBlade, 0) && s.critters()[0].poisonBlade);
+        CHECK(!s.useAbility(0, AbilityId::Scavenge, 0) && scavengePercent(200) == 50);
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;

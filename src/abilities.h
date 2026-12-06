@@ -45,6 +45,10 @@ enum class AbilityId {
     DeployTurret, Eyebot, MisterHandy, Protectron, Assaultron, SentryBot, FieldRepair,
     // Science
     Hack, Overload, Scan, RadPulse, NeuralDisruptor, Teleport,
+    // Infiltration
+    SneakAttack, SmokeBomb, ShadowStep, Pickpocket, StealthField, MarkForDeath,
+    // Survival
+    Tame, PoisonBlade, Snare, Scavenge, PackLeader, MysteriousStranger,
     Count
 };
 
@@ -70,6 +74,8 @@ int abilityBonusPercent(const Ability& a, int linePercent);
 // Action Points as mana.
 // Negotiate (Leadership): caps dropped, in percent (100 without it).
 int negotiateCapsPercent(int leadershipPercent);
+// Scavenge (Survival): the chance in percent of one more treasure roll from a kill (0 without it).
+int scavengePercent(int survivalPercent);
 int maxActionPoints(const Special& s);    // 10 + 2 x Agility
 float apPerSecond(const Special& s);      // 1 + Intelligence / 3
 

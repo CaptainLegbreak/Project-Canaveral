@@ -86,6 +86,10 @@ struct Critter {
     AbilityId orderAbility = AbilityId::Count;
     float lifeSeconds = 0, markedSeconds = 0;
     float scannedSeconds = 0;  // Scan (Science): resistances a quarter lower while it lasts
+    // Infiltration and Survival: hidden from all but adjacent foes (Smoke Bomb's seconds, the Stealth Field toggle),
+    // Mark for Death's seconds, and the Poison Blade and Pack Leader toggles.
+    float hiddenSeconds = 0, doomedSeconds = 0;
+    bool stealthField = false, poisonBlade = false, packLeader = false;
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;

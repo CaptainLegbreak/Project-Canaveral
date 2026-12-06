@@ -84,6 +84,10 @@ void Skirmish::perceive(int i) {
         c.hitPoints = o.fighting() ? o.hitPoints : 0;
         c.maxHitPoints = o.maxHitPoints;
         if (int(j) == i || !c.hitPoints || !factions_.hostile(me.faction, o.faction)) continue;
+        if ((o.hiddenSeconds > 0 || o.stealthField) && HexGrid().distance(HexGrid().posOf(me.tile), HexGrid().posOf(o.tile)) > 1) {
+            c.hitPoints = 0;  // out of sight in the smoke or the field: not a target
+            continue;
+        }
         Target tgt{o.tile, o.sneaking, 0, moveTimer_[j] > 0};
         if (o.sneaking) {
             tgt.sneakSkill = baseSkill(Skill::Sneak, o.special) + o.sneakBonus + o.mods.allSkills;
@@ -110,6 +114,7 @@ void Skirmish::perceive(int i) {
     me.sinceSeen = best > 0 ? 0 : me.sinceSeen + kTick;
     const int t = chooseTarget(factions_, me.faction, cands, int(me.packet.attackWho));
     if (t >= 0) me.target = t;
+    else if (me.target >= 0 && cands[size_t(me.target)].hitPoints == 0) me.target = -1;  // lost it (hidden)
     else if (me.target >= 0 && !critters_[me.target].alive()) me.target = -1;
 }
 
@@ -467,6 +472,29 @@ std::pair<AbilityId, int> Skirmish::chooseSupport(int i) const {
                         AbilityId::Eyebot})
         if (!out[size_t(k)] && has(k)) return {k, i};
     if (turrets < 2 && has(AbilityId::DeployTurret)) return {AbilityId::DeployTurret, i};
+    // Infiltration and Survival.
+    if (me.ap > me.maxAp * 0.6f && has(AbilityId::PoisonBlade) && !me.poisonBlade) return {AbilityId::PoisonBlade, i};
+    if (me.ap > me.maxAp * 0.6f && has(AbilityId::PackLeader) && !me.packLeader) {
+        bool beasts = false;
+        for (const Critter& c : critters_) beasts |= c.summoner == i && c.fighting();
+        if (beasts) return {AbilityId::PackLeader, i};
+    }
+    if (me.target >= 0) {
+        const Critter& t = critters_[size_t(me.target)];
+        const int d = g.distance(g.posOf(me.tile), g.posOf(t.tile));
+        bool tamed = false;
+        for (const Critter& c : critters_) tamed |= c.summoner == i && c.summonKind == AbilityId::Tame && c.fighting();
+        if (!tamed && t.kind == CreatureKind::Animal && t.elite == 0 && t.level <= me.level && has(AbilityId::Tame))
+            return {AbilityId::Tame, me.target};
+        if (t.elite < 2 && t.hitPoints * 2 <= t.maxHitPoints && t.hitPoints > 20 && has(AbilityId::MysteriousStranger))
+            return {AbilityId::MysteriousStranger, me.target};
+        if (t.doomedSeconds <= 0 && t.maxHitPoints >= me.maxHitPoints && has(AbilityId::MarkForDeath)) return {AbilityId::MarkForDeath, me.target};
+        if (me.hitPoints * 3 < me.maxHitPoints && has(AbilityId::SmokeBomb) && me.hiddenSeconds <= 0) return {AbilityId::SmokeBomb, i};
+        if (d <= 2 && t.stagger <= 0 && !me.weapon.ranged && has(AbilityId::Snare)) return {AbilityId::Snare, me.target};
+        if (d == 1 && t.kind == CreatureKind::Human && has(AbilityId::Pickpocket) && me.stimpaks < 3) return {AbilityId::Pickpocket, me.target};
+        if (!me.weapon.ranged && d >= 2 && d <= 6 && has(AbilityId::ShadowStep)) return {AbilityId::ShadowStep, me.target};
+        if (d <= std::max(1, me.weapon.range) && has(AbilityId::SneakAttack)) return {AbilityId::SneakAttack, me.target};
+    }
     // Science: robots turned or burst, a big foe scanned, crowds irradiated or confused, a jump out of a melee.
     if (me.target >= 0) {
         const Critter& t = critters_[size_t(me.target)];
@@ -1126,6 +1154,100 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
             me.cooldown = 0.4f;
             break;
         }
+        case AbilityId::SneakAttack: {
+            const bool unseen = critters_[size_t(target)].meter.state() != Awareness::Alerted || me.hiddenSeconds > 0 || me.stealthField;
+            shoot(target, unseen ? 300 : 200, 30, 120);
+            if (unseen) say("  a sneak attack!");
+            break;
+        }
+        case AbilityId::SmokeBomb:
+            me.hiddenSeconds = 4.0f + bonus / 20.0f;
+            for (Critter& c : critters_)
+                if (c.target == i && g.distance(g.posOf(c.tile), g.posOf(me.tile)) <= 4) c.target = -1;
+            say("  smoke billows");
+            me.cooldown = 0.5f;
+            break;
+        case AbilityId::ShadowStep: {
+            // The hex on the far side of the target, or any free one beside it.
+            const HexDir d = g.direction(g.posOf(me.tile), g.posOf(tt));
+            int land = -1;
+            for (int k = 0; k < kHexDirCount && land < 0; ++k) {
+                const HexPos p = g.neighbor(g.posOf(tt), static_cast<HexDir>((int(d) + k) % kHexDirCount));
+                if (g.contains(p) && !(level_.block[size_t(g.tileOf(p))] & kBlockMove) && !occupied(g.tileOf(p), i)) land = g.tileOf(p);
+            }
+            if (land < 0) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            me.tile = land, me.fromTile = -1, me.stepLeft = 0;
+            me.facing = g.direction(g.posOf(land), g.posOf(tt));
+            shoot(target, 150, 20, 100);
+            break;
+        }
+        case AbilityId::Pickpocket: {
+            Critter& c = critters_[size_t(target)];
+            if (g.distance(g.posOf(me.tile), g.posOf(c.tile)) > 1 || c.kind != CreatureKind::Human) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            ++me.stimpaks;
+            c.stagger = std::max(c.stagger, 1.0f);
+            say("  " + me.name + " lifts a stimpak off " + c.name);
+            me.cooldown = 0.6f;
+            break;
+        }
+        case AbilityId::StealthField: me.stealthField = !me.stealthField; me.ap += float(a.apCost); break;
+        case AbilityId::MarkForDeath:
+            critters_[size_t(target)].doomedSeconds = 10.0f;
+            say("  " + critters_[size_t(target)].name + " is marked for death");
+            me.cooldown = 0.6f;
+            break;
+        case AbilityId::Tame: {
+            Critter& c = critters_[size_t(target)];
+            if (c.kind != CreatureKind::Animal || c.elite > 0 || c.level > me.level || !factions_.hostile(me.faction, c.faction)) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            for (Critter& o : critters_)  // one beast at a time: the old one goes its own way
+                if (o.summoner == i && o.summonKind == AbilityId::Tame && o.fighting()) o.tile = -1, say("  " + o.name + " wanders off");
+            c.faction = me.faction;
+            c.summoner = i;
+            c.summonKind = AbilityId::Tame;
+            c.character = true;
+            c.experience = 0;
+            c.target = -1;
+            c.packet.leader = i;
+            c.packet.distance = CompanionDistance::StayClose;
+            c.packet.fleeAtHealthPercent = 0;
+            c.packet.fleesWhenOutmatched = false;
+            c.hitPoints = c.maxHitPoints;
+            for (Critter& o : critters_)
+                if (o.target == target && !factions_.hostile(o.faction, c.faction)) o.target = -1;
+            say("  " + c.name + " is tamed");
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::PoisonBlade: me.poisonBlade = !me.poisonBlade; me.ap += float(a.apCost); break;
+        case AbilityId::PackLeader: me.packLeader = !me.packLeader; me.ap += float(a.apCost); break;
+        case AbilityId::Snare: {
+            Critter& c = critters_[size_t(target)];
+            c.stagger = std::max(c.stagger, 3.0f + bonus / 25.0f);
+            c.slowSeconds = std::max(c.slowSeconds, 6.0f);
+            say("  " + c.name + " is snared");
+            me.cooldown = 0.6f;
+            break;
+        }
+        case AbilityId::MysteriousStranger: {
+            Critter& c = critters_[size_t(target)];
+            if (c.elite >= 2 || c.hitPoints * 2 > c.maxHitPoints) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            say("  the Mysterious Stranger appears");
+            hurt(target, i, c.hitPoints);
+            me.cooldown = 0.5f;
+            break;
+        }
         case AbilityId::GroundPound:
             for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
                 strikeWith(o, 100, 0, o == target ? 130 : 0, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
@@ -1223,6 +1345,8 @@ void Skirmish::attack(int i, int t) {
     if (wl[P::Executioners] && o.hitPoints * 3 < o.maxHitPoints) edPercent += wl[P::Executioners];
     if (me.summonKind == AbilityId::Eyebot) o.markedSeconds = 5.0f;  // the Eyebot's mark
     if (o.markedSeconds > 0) edPercent += 25;
+    if (o.doomedSeconds > 0) edPercent += 50;  // Mark for Death
+    if (me.summoner >= 0 && critters_[size_t(me.summoner)].packLeader) edPercent += 30;  // Pack Leader
     if (me.adrenalineSeconds > 0) edPercent += 50;
     if (me.weakSeconds > 0) edPercent -= 30;
     if (const int r = auraOn(i, &Critter::rally)) edPercent += 20 + r / 10;  // Rally
@@ -1292,6 +1416,12 @@ void Skirmish::attack(int i, int t) {
                 o.poisonPerSecond = rate;
                 o.poisonSeconds = 4.0f;
             }
+        }
+        // Poison Blade (Survival): poison on every hit, Diablo II's way (a stronger one replaces a weaker).
+        if (me.poisonBlade && o.kind != CreatureKind::Robot) {
+            const int poison = (8 + 3 * std::max(1, me.level)) * (100 + me.linePercent[size_t(SkillLine::Survival)] / 2) / 100;
+            const float rate = poison * (100 - std::clamp(o.gear[P::PoisonResist], 0, 90)) / 100.0f / 4.0f;
+            if (rate >= o.poisonPerSecond || o.poisonSeconds <= 0) o.poisonPerSecond = rate, o.poisonSeconds = 4.0f;
         }
         // Control: slowed (frost, Kneecapper), frightened, staggered, knocked back.
         if (wl[P::Slow] && rollPercent(wl[P::Slow], rng_)) o.slowSeconds = 3.0f;
@@ -1460,6 +1590,11 @@ int Skirmish::abilityReach(int i, AbilityId id) const {
         case AbilityId::NeuralDisruptor:
             return 8;
         case AbilityId::Teleport: return 12;
+        case AbilityId::SneakAttack: return std::max(1, me.weapon.range);
+        case AbilityId::ShadowStep: return 6;
+        case AbilityId::Pickpocket: return 1;
+        case AbilityId::MarkForDeath: case AbilityId::Tame: case AbilityId::Snare: case AbilityId::MysteriousStranger: return 8;
+        case AbilityId::SmokeBomb: return 0;
         case AbilityId::StimBurst: case AbilityId::Purge: case AbilityId::AdrenalineShot: case AbilityId::Intimidate:
         case AbilityId::CommandersCall: case AbilityId::StaticField: case AbilityId::KnifeFan: case AbilityId::RemoteDetonation:
         case AbilityId::FieldRepair: case AbilityId::DeployTurret: case AbilityId::Eyebot: case AbilityId::MisterHandy:
@@ -1719,7 +1854,12 @@ void Skirmish::step() {
                 if (c.braced) c.ap -= float(ability(AbilityId::Brace).apCost) * kTick;
                 if (c.rally) c.ap -= float(ability(AbilityId::Rally).apCost) * kTick;
                 if (c.inspire) c.ap -= float(ability(AbilityId::Inspire).apCost) * kTick;
-                if (c.ap <= 0) c.ap = 0, c.deadEye = c.counter = c.spinUp = c.braced = c.rally = c.inspire = false;
+                if (c.stealthField) c.ap -= float(ability(AbilityId::StealthField).apCost) * kTick;
+                if (c.poisonBlade) c.ap -= float(ability(AbilityId::PoisonBlade).apCost) * kTick;
+                if (c.packLeader) c.ap -= float(ability(AbilityId::PackLeader).apCost) * kTick;
+                if (c.ap <= 0)
+                    c.ap = 0, c.deadEye = c.counter = c.spinUp = c.braced = c.rally = c.inspire = c.stealthField = c.poisonBlade =
+                                  c.packLeader = false;
             }
             // Healing over time, haste, Adrenaline and the weakness after it, a persuaded monster going home.
             if (c.healSeconds > 0) {
@@ -1730,6 +1870,12 @@ void Skirmish::step() {
             c.hasteSeconds = std::max(0.0f, c.hasteSeconds - kTick);
             c.markedSeconds = std::max(0.0f, c.markedSeconds - kTick);
             c.scannedSeconds = std::max(0.0f, c.scannedSeconds - kTick);
+            c.hiddenSeconds = std::max(0.0f, c.hiddenSeconds - kTick);
+            c.doomedSeconds = std::max(0.0f, c.doomedSeconds - kTick);
+            // Pack Leader: beasts and robots near their master heal.
+            if (c.summoner >= 0 && c.fighting() && critters_[size_t(c.summoner)].packLeader &&
+                HexGrid().distance(HexGrid().posOf(c.tile), HexGrid().posOf(critters_[size_t(c.summoner)].tile)) <= 6)
+                c.regenCarry += (1.0f + c.maxHitPoints / 50.0f) * kTick;
             if (c.lifeSeconds > 0 && (c.lifeSeconds -= kTick) <= 0) {
                 say(c.name + " runs dry and shuts down");
                 c.tile = -1;
