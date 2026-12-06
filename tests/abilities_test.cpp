@@ -314,6 +314,66 @@ int main() {
         for (size_t j = 1; j < before.size(); ++j) hit += s.critters()[j].hitPoints < before[j].hitPoints;
         CHECK(hit >= 1);
     }
+    // Medicine and Leadership.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 21);
+        Critter medic = specialist(at(100, 100), Skill::Doctor, SkillLine::Medicine,
+                                   {"Pistol", 5, 10, 8, true, 1.0f, Skill::SmallGuns});
+        medic.faction = f.find("Player");
+        Critter buddy = gunman(at(101, 100), 0, false);
+        buddy.name = "Buddy";
+        buddy.faction = medic.faction;
+        s.add(medic);
+        s.add(buddy);
+        crowd(s, f, 2, 100);
+        s.critter(1).hitPoints = 100;
+        s.critter(1).poisonPerSecond = 5, s.critter(1).poisonSeconds = 10;
+        CHECK(s.useAbility(0, AbilityId::FieldDressing, 1) && s.critters()[1].hitPoints > 100);
+        CHECK(s.useAbility(0, AbilityId::Purge, 0) && s.critters()[1].poisonSeconds == 0);
+        const int before = s.critters()[1].hitPoints;
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::StimBurst, 0) && s.critters()[1].healSeconds > 0);
+        s.critter(2).secondsPerHex = s.critter(3).secondsPerHex = 99;
+        s.critter(2).weapon.range = s.critter(3).weapon.range = 0;
+        // Revive: the companion falls and gets back up.
+        s.critter(1).hitPoints = 0;
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::Revive, 1) && s.critters()[1].alive() && logHas(s, "gets back up"));
+        CHECK(!s.useAbility(0, AbilityId::ChemMastery, 0));  // a passive
+        (void)before;
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::AdrenalineShot, 0) && s.critters()[0].hasteSeconds > 0);
+        // The AI heals a hurt companion by itself.
+        s.critter(1).hitPoints = 50;
+        s.critter(0).ap = 50;
+        s.critter(0).cooldown = 0;
+        s.run(2.0f);
+        CHECK(logHas(s, "patched up") || logHas(s, "uses Stim Burst"));
+    }
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 23);
+        Critter boss = specialist(at(100, 100), Skill::Speech, SkillLine::Leadership,
+                                  {"Pistol", 5, 10, 8, true, 1.0f, Skill::SmallGuns});
+        boss.faction = f.find("Player");
+        s.add(boss);
+        crowd(s, f, 3, 100);
+        CHECK(s.useAbility(0, AbilityId::Intimidate, 0) && s.critters()[1].fearSeconds > 0);  // level 5 against 10
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::Persuade, 2) && s.critters()[2].faction == s.critters()[0].faction);
+        CHECK(!s.useAbility(0, AbilityId::Persuade, 2));  // already on our side
+        CHECK(s.useAbility(0, AbilityId::Rally, 0) && s.critters()[0].rally);
+        CHECK(s.useAbility(0, AbilityId::Inspire, 0) && s.critters()[0].inspire);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::CommandersCall, 0) && s.critters()[2].hasteSeconds > 0);
+        // The persuaded raider goes back to its side when the time is up.
+        s.critter(1).hitPoints = s.critter(3).hitPoints = 0;
+        s.critter(2).persuadedSeconds = 0.01f;
+        s.run(0.5f);
+        CHECK(s.critters()[2].faction != s.critters()[0].faction && logHas(s, "turns back"));
+        CHECK(negotiateCapsPercent(100) == 100 && negotiateCapsPercent(200) == 175);
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;

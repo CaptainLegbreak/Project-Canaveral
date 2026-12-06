@@ -25,8 +25,10 @@ class TreasurePool {
 public:
     // The pool from the install's items: caps, the healing and radiation chems, common ammunition, and the loot table.
     void load(const ItemLibrary& items, const LootTable* loot);
-    // The picks for a monster of `level` and `rank` killed by someone with `magicFind`.
-    std::vector<TreasureDrop> roll(int level, EliteRank rank, int magicFind, std::mt19937& rng) const;
+    // The picks for a monster of `level` and `rank` killed by someone with `magicFind`; caps scaled by `capsPercent`
+    // (Negotiate, abilities.h).
+    std::vector<TreasureDrop> roll(int level, EliteRank rank, int magicFind, std::mt19937& rng,
+                                   int capsPercent = 100) const;
     int32_t capsPid() const { return caps_; }
 
 private:

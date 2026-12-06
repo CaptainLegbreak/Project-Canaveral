@@ -25,7 +25,8 @@ void TreasurePool::load(const ItemLibrary& items, const LootTable* loot) {
         if (const ItemProto* p = items.byName(n)) ammo_.push_back({p->pid, lvl});
 }
 
-std::vector<TreasureDrop> TreasurePool::roll(int level, EliteRank rank, int magicFind, std::mt19937& rng) const {
+std::vector<TreasureDrop> TreasurePool::roll(int level, EliteRank rank, int magicFind, std::mt19937& rng,
+                                            int capsPercent) const {
     std::vector<TreasureDrop> out;
     const int lvl = std::max(1, level);
     // Picks and the chance each comes up empty (Diablo II's NoDrop), by rank.
@@ -62,6 +63,7 @@ std::vector<TreasureDrop> TreasurePool::roll(int level, EliteRank rank, int magi
         if (r <= 30 && caps_ >= 0) {
             d.pid = caps_;
             d.count = std::uniform_int_distribution<int>(2 * lvl + 3, 6 * lvl + 10)(rng);  // gold by level
+            d.count = std::max(1, d.count * capsPercent / 100);
         } else if (r <= 55 && !consumables_.empty()) {
             d.pid = pickFrom(consumables_);
         } else if (r <= 70 && !ammo_.empty()) {

@@ -140,7 +140,7 @@ void Skirmish::stepToward(int i, int tile, bool away) {
     me.stepLeft = me.secondsPerHex;
     me.tile = next;
     me.lastMoved = time_;
-    moveTimer_[i] = me.secondsPerHex * (me.slowSeconds > 0 ? 2.0f : 1.0f);
+    moveTimer_[i] = me.secondsPerHex * (me.slowSeconds > 0 ? 2.0f : 1.0f) * (me.hasteSeconds > 0 ? 0.6f : 1.0f);
     if (me.animation != 1) animate(me, 1);
     NoiseKind step = away ? NoiseKind::Run : NoiseKind::Step;
     if (me.sneaking && (!away || me.mods.silentRunning)) step = NoiseKind::SneakStep;
@@ -289,6 +289,7 @@ int Skirmish::mitigate(int victim, int attacker, int dmg) {
     if (life <= 0.2f) pct += gs[P::Martyrs];
     if (light_ && light_->at(v.tile) < kLightMax / 2) pct += gs[P::NocturnalArmor];
     if (v.braced) pct += 30;  // Brace (Heavy Weapons)
+    if (const int r = auraOn(victim, &Critter::inspire)) pct += 15 + r / 20;  // Inspire (Leadership)
     dmg = dmg * (100 - std::clamp(pct, 0, 75)) / 100;
     return std::max(dmg > 0 ? 1 : 0, dmg - gs[P::DamageReduced]);
 }
@@ -299,6 +300,67 @@ void Skirmish::afflict(int victim, int damage, float seconds) {
     Critter& v = critters_[size_t(victim)];
     v.dotPerSecond = (v.dotPerSecond * v.dotSeconds + damage) / std::max(seconds, v.dotSeconds);
     v.dotSeconds = std::max(seconds, v.dotSeconds);
+}
+
+int Skirmish::auraOn(int who, bool Critter::*aura) const {
+    HexGrid g;
+    const Critter& w = critters_[size_t(who)];
+    int best = 0;
+    for (const Critter& c : critters_)
+        if (c.*aura && c.fighting() && c.faction == w.faction && g.distance(g.posOf(c.tile), g.posOf(w.tile)) <= 4)
+            best = std::max(best, c.linePercent[size_t(SkillLine::Leadership)]);
+    return best;
+}
+
+std::pair<AbilityId, int> Skirmish::chooseSupport(int i) const {
+    const Critter& me = critters_[size_t(i)];
+    const std::pair<AbilityId, int> none{AbilityId::Count, -1};
+    if (me.abilities.empty()) return none;
+    HexGrid g;
+    auto has = [&](AbilityId a) {
+        return std::find(me.abilities.begin(), me.abilities.end(), a) != me.abilities.end() && me.ap >= ability(a).apCost;
+    };
+    // Companions near (itself included), the fallen among them, the hurt and the afflicted; foes near.
+    int fallen = -1, worst = -1, hurtNear = 0, afflicted = 0, friends = 0, scarable = 0, foesNear = 0;
+    float worstLife = 1.0f;
+    for (size_t k = 0; k < critters_.size(); ++k) {
+        const Critter& c = critters_[k];
+        if (c.escaped()) continue;
+        const int d = g.distance(g.posOf(me.tile), g.posOf(c.tile));
+        if (factions_.hostile(me.faction, c.faction)) {
+            if (!c.fighting()) continue;
+            foesNear += d <= 5;
+            scarable += d <= 5 && !c.character && c.elite < 2 && (c.level < me.level || c.hitPoints * 3 < c.maxHitPoints);
+            continue;
+        }
+        if (c.faction != me.faction) continue;
+        if ((!c.alive() || c.beaten) && c.character && d <= 3) fallen = int(k);
+        if (!c.fighting()) continue;
+        friends += d <= 6;
+        const float life = c.maxHitPoints > 0 ? float(c.hitPoints) / c.maxHitPoints : 1.0f;
+        if (d <= 3 && life < 0.7f) ++hurtNear;
+        if (d <= 3 && (c.poisonSeconds > 0 || c.dotSeconds > 1.0f)) ++afflicted;
+        if (d <= 1 && life < worstLife) worstLife = life, worst = int(k);
+    }
+    if (fallen >= 0 && has(AbilityId::Revive)) return {AbilityId::Revive, fallen};
+    if (hurtNear >= 2 && has(AbilityId::StimBurst)) return {AbilityId::StimBurst, i};
+    if (worst >= 0 && worstLife < 0.5f && has(AbilityId::FieldDressing)) return {AbilityId::FieldDressing, worst};
+    if (afflicted >= 1 && has(AbilityId::Purge)) return {AbilityId::Purge, i};
+    if (foesNear == 0) return none;
+    if (me.ap > me.maxAp * 0.6f && has(AbilityId::Rally) && !me.rally && auraOn(i, &Critter::rally) == 0)
+        return {AbilityId::Rally, i};
+    if (me.ap > me.maxAp * 0.6f && has(AbilityId::Inspire) && !me.inspire && auraOn(i, &Critter::inspire) == 0)
+        return {AbilityId::Inspire, i};
+    if (friends >= 3 && has(AbilityId::CommandersCall) && me.hasteSeconds <= 0) return {AbilityId::CommandersCall, i};
+    if (scarable >= 2 && has(AbilityId::Intimidate)) return {AbilityId::Intimidate, i};
+    if (me.target >= 0 && has(AbilityId::Persuade)) {
+        const Critter& t = critters_[size_t(me.target)];
+        if (!t.character && t.elite == 0 && t.level <= me.level && foesNear >= 2) return {AbilityId::Persuade, me.target};
+    }
+    if (me.adrenalineSeconds <= 0 && me.weakSeconds <= 0 && me.target >= 0 && has(AbilityId::AdrenalineShot) &&
+        critters_[size_t(me.target)].maxHitPoints >= me.maxHitPoints)
+        return {AbilityId::AdrenalineShot, i};
+    return none;
 }
 
 AbilityId Skirmish::chooseAbility(int i) const {
@@ -411,7 +473,7 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
     Critter& me = critters_[size_t(i)];
     if (target < 0 || std::find(me.abilities.begin(), me.abilities.end(), id) == me.abilities.end()) return false;
     const Ability& a = ability(id);
-    if (me.ap < a.apCost) return false;
+    if (a.passive || me.ap < a.apCost) return false;
     // A gun's abilities need a gun in hand.
     if (a.line == SkillLine::Guns && (me.weapon.skill != Skill::SmallGuns || !me.weapon.ranged)) return false;
     if (a.line == SkillLine::Melee && (me.weapon.skill != Skill::Melee || me.weapon.ranged)) return false;
@@ -734,6 +796,91 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
             me.cooldown = 0.5f;
             break;
         }
+        case AbilityId::FieldDressing: {
+            Critter& c = critters_[size_t(target)];
+            const int heal = 15 + me.linePercent[size_t(SkillLine::Medicine)] / 5;
+            c.hitPoints = std::min(c.maxHitPoints, c.hitPoints + heal);
+            c.dotSeconds = c.dotPerSecond = 0;
+            say("  " + c.name + " is patched up (+" + std::to_string(heal) + ")");
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::StimBurst:
+            for (size_t k = 0; k < critters_.size(); ++k) {
+                Critter& c = critters_[k];
+                if (!c.fighting() || factions_.hostile(me.faction, c.faction) || g.distance(g.posOf(me.tile), g.posOf(c.tile)) > 3)
+                    continue;
+                c.healPerSecond = std::max(c.healPerSecond, 4.0f + me.linePercent[size_t(SkillLine::Medicine)] / 25.0f);
+                c.healSeconds = 5.0f;
+            }
+            me.cooldown = 1.0f;
+            break;
+        case AbilityId::Purge:
+            for (size_t k = 0; k < critters_.size(); ++k) {
+                Critter& c = critters_[k];
+                if (!c.fighting() || factions_.hostile(me.faction, c.faction) || g.distance(g.posOf(me.tile), g.posOf(c.tile)) > 3)
+                    continue;
+                c.dotSeconds = c.dotPerSecond = c.poisonSeconds = c.poisonPerSecond = 0;
+            }
+            me.cooldown = 1.0f;
+            break;
+        case AbilityId::Revive: {
+            Critter& c = critters_[size_t(target)];
+            if (c.alive() && !c.beaten) { me.ap += float(a.apCost); return false; }
+            c.hitPoints = std::max(1, c.maxHitPoints / 3);
+            c.beaten = false;
+            c.dotSeconds = c.poisonSeconds = 0;
+            c.target = -1;
+            animate(c, 0);
+            say("  " + c.name + " gets back up");
+            me.cooldown = 1.5f;
+            break;
+        }
+        case AbilityId::AdrenalineShot:
+            me.adrenalineSeconds = 10.0f;
+            me.hasteSeconds = std::max(me.hasteSeconds, 10.0f);
+            me.cooldown = 0.5f;
+            break;
+        case AbilityId::Intimidate: {
+            int scared = 0;
+            for (int o : hostileFoes([&](int, const Critter& c) {
+                     return !c.character && c.elite < 2 && g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 5 &&
+                            (c.level < me.level || c.hitPoints * 3 < c.maxHitPoints);
+                 })) {
+                critters_[size_t(o)].fearSeconds = std::max(critters_[size_t(o)].fearSeconds, 4.0f + bonus / 10.0f);
+                ++scared;
+            }
+            say("  " + std::to_string(scared) + " flee");
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::Rally: me.rally = !me.rally; me.ap += float(a.apCost); break;
+        case AbilityId::Inspire: me.inspire = !me.inspire; me.ap += float(a.apCost); break;
+        case AbilityId::Persuade: {
+            Critter& c = critters_[size_t(target)];
+            if (c.character || c.elite > 0 || c.level > me.level || !factions_.hostile(me.faction, c.faction)) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            if (c.homeFaction < 0) c.homeFaction = c.faction;
+            c.faction = me.faction;
+            c.persuadedSeconds = 15.0f + bonus / 5.0f;
+            c.target = -1;
+            for (Critter& o : critters_)
+                if (o.target == target && !factions_.hostile(o.faction, c.faction)) o.target = -1;
+            say("  " + c.name + " changes sides");
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::CommandersCall:
+            for (size_t k = 0; k < critters_.size(); ++k) {
+                Critter& c = critters_[k];
+                if (!c.fighting() || factions_.hostile(me.faction, c.faction) || g.distance(g.posOf(me.tile), g.posOf(c.tile)) > 6)
+                    continue;
+                c.cooldown = 0;
+                c.hasteSeconds = std::max(c.hasteSeconds, 8.0f);
+            }
+            break;
         case AbilityId::GroundPound:
             for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
                 strikeWith(o, 100, 0, o == target ? 130 : 0, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
@@ -798,6 +945,7 @@ void Skirmish::attack(int i, int t) {
     if (me.slowSeconds > 0) me.cooldown *= 1.5f;
     me.cooldown = me.cooldown * abilityTime_ / 100.0f;
     if (me.spinUp && me.weapon.skill == Skill::BigGuns) me.cooldown *= 0.7f;
+    if (me.hasteSeconds > 0) me.cooldown *= 0.7f;
     const bool monster = balance().rules == Rules::Diablo2 && !me.character;
     if (monster) me.cooldown *= balance().monsterAttackPercent / 100.0f;
     // Diablo II's to-hit (balance.h), or Fallout 2's.
@@ -828,6 +976,9 @@ void Skirmish::attack(int i, int t) {
         edPercent += wl[P::Furious] * me.furiousStacks;
     }
     if (wl[P::Executioners] && o.hitPoints * 3 < o.maxHitPoints) edPercent += wl[P::Executioners];
+    if (me.adrenalineSeconds > 0) edPercent += 50;
+    if (me.weakSeconds > 0) edPercent -= 30;
+    if (const int r = auraOn(i, &Critter::rally)) edPercent += 20 + r / 10;  // Rally
     DamageInput d;
     d.minDamage = me.weapon.minDamage * (100 + edPercent) / 100 + wl.lo[size_t(P::AddedDamage)];
     d.maxDamage = std::max(d.minDamage, me.weapon.maxDamage * (100 + edPercent) / 100 + wl.hi[size_t(P::AddedDamage)]);
@@ -981,6 +1132,8 @@ void Skirmish::execute(int i, const AiDecision& d) {
                     if (hasA(AbilityId::SpinUp) && !me.spinUp && me.ap > me.maxAp * 0.6f) useAbility(i, AbilityId::SpinUp, me.target);
                     if (hasA(AbilityId::Brace) && !me.braced && me.hitPoints * 2 < me.maxHitPoints && me.ap > 6)
                         useAbility(i, AbilityId::Brace, me.target);
+                    const auto [support, on] = chooseSupport(i);
+                    if (support != AbilityId::Count && useAbility(i, support, on)) break;
                     const AbilityId use = chooseAbility(i);
                     if (use == AbilityId::Count || !useAbility(i, use, me.target)) attack(i, me.target);
                 }
@@ -996,6 +1149,9 @@ void Skirmish::execute(int i, const AiDecision& d) {
             if (me.stimpakPid >= 0 && --me.inventory[me.stimpakPid] <= 0) me.inventory.erase(me.stimpakPid);
             animate(me, 11);
             say(me.name + " uses a stimpak: " + applyDrug(me, me.stimpak, rng_));
+            if (std::find(me.abilities.begin(), me.abilities.end(), AbilityId::ChemMastery) != me.abilities.end())
+                me.healPerSecond = std::max(me.healPerSecond, 2.0f + me.linePercent[size_t(SkillLine::Medicine)] / 50.0f),
+                me.healSeconds = 10.0f;
             break;
         case AiAction::UseChem:
             --me.chems;
@@ -1003,6 +1159,9 @@ void Skirmish::execute(int i, const AiDecision& d) {
             animate(me, 11);
             me.usedChem = true;
             say(me.name + " takes " + me.chemName + ": " + applyDrug(me, me.chem, rng_));
+            if (std::find(me.abilities.begin(), me.abilities.end(), AbilityId::ChemMastery) != me.abilities.end())
+                me.healPerSecond = std::max(me.healPerSecond, 2.0f + me.linePercent[size_t(SkillLine::Medicine)] / 50.0f),
+                me.healSeconds = 10.0f;
             break;
         case AiAction::ThrowGrenade: {
             --me.grenades;
@@ -1218,7 +1377,26 @@ void Skirmish::step() {
                 if (c.counter) c.ap -= float(ability(AbilityId::Counter).apCost) * kTick;
                 if (c.spinUp) c.ap -= float(ability(AbilityId::SpinUp).apCost) * kTick;
                 if (c.braced) c.ap -= float(ability(AbilityId::Brace).apCost) * kTick;
-                if (c.ap <= 0) c.ap = 0, c.deadEye = c.counter = c.spinUp = c.braced = false;
+                if (c.rally) c.ap -= float(ability(AbilityId::Rally).apCost) * kTick;
+                if (c.inspire) c.ap -= float(ability(AbilityId::Inspire).apCost) * kTick;
+                if (c.ap <= 0) c.ap = 0, c.deadEye = c.counter = c.spinUp = c.braced = c.rally = c.inspire = false;
+            }
+            // Healing over time, haste, Adrenaline and the weakness after it, a persuaded monster going home.
+            if (c.healSeconds > 0) {
+                c.healSeconds -= kTick;
+                c.regenCarry += c.healPerSecond * kTick;
+                if (c.healSeconds <= 0) c.healPerSecond = 0;
+            }
+            c.hasteSeconds = std::max(0.0f, c.hasteSeconds - kTick);
+            c.weakSeconds = std::max(0.0f, c.weakSeconds - kTick);
+            if (c.adrenalineSeconds > 0 && (c.adrenalineSeconds -= kTick) <= 0) c.adrenalineSeconds = 0, c.weakSeconds = 5.0f;
+            if (c.persuadedSeconds > 0 && (c.persuadedSeconds -= kTick) <= 0) {
+                c.persuadedSeconds = 0;
+                c.faction = c.homeFaction;
+                c.target = -1;
+                for (Critter& o : critters_)
+                    if (o.target == int(i)) o.target = -1;
+                say(c.name + " turns back");
             }
             if (c.poisonSeconds > 0) {
                 c.poisonSeconds -= kTick;

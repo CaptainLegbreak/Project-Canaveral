@@ -37,6 +37,10 @@ enum class AbilityId {
     SpinUp, SuppressingFire, FlameWall, RocketVolley, Brace, MiniNuke,
     // Demolitions
     FragToss, Molotov, ClusterBomb, MineField, PlasmaMine, KnifeFan, RemoteDetonation,
+    // Medicine
+    FieldDressing, StimBurst, ChemMastery, Purge, Revive, AdrenalineShot,
+    // Leadership
+    Intimidate, Rally, Inspire, Persuade, Negotiate, CommandersCall,
     Count
 };
 
@@ -48,6 +52,7 @@ struct Ability {
     int apCost;          // per use; per second for a toggle
     bool toggle;         // stays on, draining AP (Diablo II's auras)
     const char* text;
+    bool passive = false;  // always working, never used (Diablo II's passive skills)
 };
 const std::vector<Ability>& abilityList();
 const Ability& ability(AbilityId id);
@@ -59,6 +64,8 @@ std::vector<AbilityId> abilitiesFor(const std::array<int, kSkillCount>& skills);
 int abilityBonusPercent(const Ability& a, int linePercent);
 
 // Action Points as mana.
+// Negotiate (Leadership): caps dropped, in percent (100 without it).
+int negotiateCapsPercent(int leadershipPercent);
 int maxActionPoints(const Special& s);    // 10 + 2 x Agility
 float apPerSecond(const Special& s);      // 1 + Intelligence / 3
 

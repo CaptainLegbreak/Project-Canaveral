@@ -69,6 +69,12 @@ struct Critter {
     bool deadEye = false;  // the Dead Eye toggle is on
     bool counter = false;  // the Counter toggle is on
     bool spinUp = false, braced = false;  // Heavy Weapons' toggles
+    bool rally = false, inspire = false;  // Leadership's auras
+    // Medicine and Leadership: healing over time, faster (Commander's Call, Adrenaline Shot), Adrenaline's damage and
+    // the weakness after it, and a persuaded monster's seconds on the other side and the side it came from.
+    float healPerSecond = 0, healSeconds = 0, hasteSeconds = 0, adrenalineSeconds = 0, weakSeconds = 0;
+    float persuadedSeconds = 0;
+    int homeFaction = -1;
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
@@ -182,6 +188,10 @@ public:
 private:
     // The ability a character's AI picks against its target now (Count: just attack).
     AbilityId chooseAbility(int i) const;
+    // Medicine and Leadership: the support ability worth using now and on whom (Count when none).
+    std::pair<AbilityId, int> chooseSupport(int i) const;
+    // The strongest Leadership aura of this kind round `who` (its line percent; 0 when none is in reach).
+    int auraOn(int who, bool Critter::*aura) const;
     // What the ability in hand adds to the next attack() (percent of attack rating, of damage, of attack time).
     int abilityAr_ = 0, abilityDamage_ = 100, abilityTime_ = 100;
     bool countering_ = false;  // a Counter's blow in progress (no counter to a counter)

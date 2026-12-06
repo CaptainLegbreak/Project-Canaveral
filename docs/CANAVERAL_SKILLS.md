@@ -89,7 +89,7 @@ Assassin's traps.*
 **7. Medicine** (First Aid, Doctor, Medicine, Chemist). *The Paladin's prayers and the Druid's heals.*
 - Field Dressing: heals and stops bleeding.
 - Stim Burst: healing over a few seconds for you and companions near you. *Prayer*
-- Chem Mastery: chems last twice as long and their addiction halves.
+- Chem Mastery (passive): stimpaks and chems keep working, ten seconds of healing after each one.
 - Purge: poison and radiation away. *Cleansing*
 - Revive: a fallen companion gets back up.
 - Adrenaline Shot: speed and damage for ten seconds, then weakness. *Battle Orders / Fanaticism*
@@ -127,7 +127,7 @@ Assassin's traps.*
 - Rally (aura): companions hit harder. *Might*
 - Inspire (aura): companions resist more. *Resist All / Salvation*
 - Persuade: an enemy stops fighting, or changes sides for a while. *Conversion*
-- Negotiate: merchants pay better and caps drop more. *Find Gold*
+- Negotiate (passive): merchants pay better and caps drop more. *Find Gold*
 - Commander's Call: every companion acts at once with a burst of speed. *Battle Command*
 - Synergies: Inspirational, Lone Wanderer (the opposite: you alone get stronger), Party Boy.
 

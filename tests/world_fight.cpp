@@ -197,7 +197,8 @@ int main(int argc, char** argv) {
             return;
         }
         const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]);
-        for (const TreasureDrop& d : treasure.roll(dead.level, EliteRank(dead.elite), mf, lootRng)) {
+        for (const TreasureDrop& d : treasure.roll(dead.level, EliteRank(dead.elite), mf, lootRng,
+                                                         negotiateCapsPercent(sk.critters()[0].linePercent[size_t(SkillLine::Leadership)]))) {
             if (d.equipment) {
                 drops.push_back(d.item);
                 sk.ground().push_back({dead.tile, d.pid, 1, int(drops.size()) - 1});

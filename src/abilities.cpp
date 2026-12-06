@@ -108,6 +108,30 @@ const std::vector<Ability>& abilityList() {
          "Throwing knives at every foe within four hexes (Blade Fury)."},
         {AbilityId::RemoteDetonation, "Remote Detonation", SkillLine::Demolitions, 200, 6, false,
          "Every mine you laid goes off at once, half again as hard (Death Sentry)."},
+        {AbilityId::FieldDressing, "Field Dressing", SkillLine::Medicine, 25, 5, false,
+         "Heals you or a hurt companion next to you and stops bleeding and burning."},
+        {AbilityId::StimBurst, "Stim Burst", SkillLine::Medicine, 50, 9, false,
+         "Healing over five seconds for you and every companion within three hexes (Prayer)."},
+        {AbilityId::ChemMastery, "Chem Mastery", SkillLine::Medicine, 75, 0, false,
+         "Stimpaks and chems keep working: ten seconds of healing after each one.", true},
+        {AbilityId::Purge, "Purge", SkillLine::Medicine, 100, 7, false,
+         "Poison, bleeding, burning and radiation gone from you and companions within three hexes (Cleansing)."},
+        {AbilityId::Revive, "Revive", SkillLine::Medicine, 150, 15, false,
+         "A fallen companion within three hexes gets back up with a third of its life."},
+        {AbilityId::AdrenalineShot, "Adrenaline Shot", SkillLine::Medicine, 200, 10, false,
+         "Ten seconds faster and half again as hard, then five seconds weakened (Fanaticism)."},
+        {AbilityId::Intimidate, "Intimidate", SkillLine::Leadership, 25, 6, false,
+         "Foes within five hexes of a lower level, or badly hurt, flee for a while (Howl)."},
+        {AbilityId::Rally, "Rally", SkillLine::Leadership, 50, 2, true,
+         "An aura: you and companions within four hexes hit harder (Might)."},
+        {AbilityId::Inspire, "Inspire", SkillLine::Leadership, 75, 2, true,
+         "An aura: you and companions within four hexes take less damage (Resist All)."},
+        {AbilityId::Persuade, "Persuade", SkillLine::Leadership, 100, 12, false,
+         "A monster no higher in level than you fights on your side for fifteen seconds; not elites (Conversion)."},
+        {AbilityId::Negotiate, "Negotiate", SkillLine::Leadership, 150, 0, false,
+         "Foes drop more caps, and merchants pay better (Find Gold).", true},
+        {AbilityId::CommandersCall, "Commander's Call", SkillLine::Leadership, 200, 14, false,
+         "Every companion within six hexes acts at once and moves and strikes faster for eight seconds (Battle Command)."},
     };
     return kList;
 }
@@ -126,6 +150,10 @@ std::vector<AbilityId> abilitiesFor(const std::array<int, kSkillCount>& skills) 
 }
 
 int abilityBonusPercent(const Ability& a, int linePercent) { return std::max(0, linePercent - a.unlockPercent) / 5; }
+
+int negotiateCapsPercent(int leadershipPercent) {
+    return leadershipPercent >= 150 ? 150 + (leadershipPercent - 150) / 2 : 100;
+}
 
 int maxActionPoints(const Special& s) { return 10 + 2 * s[Stat::Agility]; }
 float apPerSecond(const Special& s) { return 1.0f + s[Stat::Intelligence] / 3.0f; }
