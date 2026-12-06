@@ -505,6 +505,23 @@ int main() {
         CHECK(s.useAbility(0, AbilityId::PoisonBlade, 0) && s.critters()[0].poisonBlade);
         CHECK(!s.useAbility(0, AbilityId::Scavenge, 0) && scavengePercent(200) == 50);
     }
+    // Diablo II's Shift-click: firing from where one stands, at a foe or into nothing.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 35);
+        Critter me = gunman(at(100, 100), 100, false);
+        me.faction = f.find("Player");
+        s.add(me);
+        Critter far = dummy("Far", g.tileOf(g.step(g.posOf(at(100, 100)), HexDir::E, 18)));  // beyond the rifle's 12
+        far.faction = f.find("Raiders");
+        s.add(far);
+        bool struck = false;
+        const int before = s.critters()[0].tile;
+        CHECK(s.fireInPlace(0, 1, -1, &struck) && struck && s.critters()[0].tile == before);
+        CHECK(!s.fireInPlace(0, 1, -1, &struck));  // still recovering from that shot
+        s.critter(0).cooldown = 0;
+        CHECK(s.fireInPlace(0, -1, at(90, 100), &struck) && !struck && s.critters()[0].cooldown > 0);
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;

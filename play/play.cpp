@@ -6,6 +6,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -169,7 +170,7 @@ struct Game {
     bool runToggle = true;
     std::vector<std::string> invenList;          // ART\INVEN\INVEN.LST
     std::map<int, std::unique_ptr<Frm>> invArt;  // inventory art by its list index
-    struct Label { int x, y, w, h, tile; };
+    struct Label { int x, y, w, h, tile; int32_t pid; int loot; };
     std::vector<Label> labels;                   // drops' names on screen, clickable
     Uint32 now = 0;
     int kills = 0, encountersWon = 0;
@@ -272,6 +273,7 @@ struct Game {
         c.character = true;
         c.controlled = true;
         c.running = runToggle;  // Diablo II's run (R toggles)
+        c.maxStamina = c.stamina = 40.0f + 8.0f * c.special[Stat::Endurance];  // Diablo II's stamina, from Endurance
         c.fid = heroFid;
         const int lvl = pc.level();
         c.linePercent[size_t(build.main)] = std::max(c.linePercent[size_t(build.main)], std::min(200, 100 + 10 * lvl));
@@ -310,6 +312,7 @@ struct Game {
         c.rally = old.rally, c.inspire = old.inspire;
         c.meter = old.meter;
         c.stimpaks = old.stimpaks;
+        c.stamina = std::min(c.maxStamina, old.stamina), c.exhausted = old.exhausted, c.travelled = old.travelled;
         if (!old.alive()) c.hitPoints = 0;
         old = c;
     }
@@ -482,6 +485,51 @@ struct Game {
     }
 
     // Picks up what lies next to the hero: caps and stimpaks counted, equipment into the pack.
+    // Diablo II's picking up: one click on a drop (or its name) walks there and takes that one piece.
+    int pickTile = -1, pickIndex = -1;  // the clicked drop: its hex, and its place in the ground list when clicked
+    int32_t pickPid = -1;
+    int pickLoot = -1;
+    void pickUpClicked() {
+        if (pickTile < 0) return;
+        Skirmish& s = *enc->fight;
+        Critter& me = s.critter(0);
+        if (!me.fighting()) return;
+        HexGrid g;
+        auto& ground = s.ground();
+        int found = -1;
+        for (size_t k = 0; k < ground.size() && found < 0; ++k)
+            if (ground[k].tile == pickTile && ground[k].pid == pickPid && ground[k].loot == pickLoot) found = int(k);
+        if (found < 0) { pickTile = -1; return; }  // gone
+        if (g.distance(g.posOf(me.tile), g.posOf(pickTile)) > 1) {
+            if (me.orderMove < 0 && me.orderAttack < 0) me.orderMove = pickTile;
+            return;
+        }
+        const GroundItem gi = ground[size_t(found)];
+        ground.erase(ground.begin() + found);
+        me.orderMove = -1;
+        pickTile = -1;
+        animate0();
+        takeGround(gi);
+    }
+    void animate0() {}  // (the pickup animation: Fallout's own is to come)
+    void takeGround(const GroundItem& gi) {
+        Skirmish& s = *enc->fight;
+        {
+            if (gi.loot >= 0) {
+                const LootItem& it = drops[size_t(gi.loot)];
+                pc.take(it);
+                say(std::string("Picked up ") + it.name + " (" + qualityName(it.quality) + ")");
+                stimpaks = s.critters()[0].stimpaks;
+                return;
+            }
+            const ItemProto* p = items.byPid(gi.pid);
+            const std::string name = p ? p->name : "?";
+            if (gi.pid == treasure.capsPid()) caps += gi.count;
+            else if (name == "Stimpak" || name == "Super Stimpak" || name == "Healing Powder") s.critter(0).stimpaks += gi.count;
+            say("Picked up " + std::to_string(gi.count) + " " + name);
+        }
+        stimpaks = s.critters()[0].stimpaks;
+    }
     void gather() {
         Skirmish& s = *enc->fight;
         if (!s.critters()[0].fighting()) return;
@@ -572,6 +620,21 @@ struct Game {
                 const int count = int(a->directions[size_t(o.rotation)].size());
                 const int fps = a->fps > 0 ? a->fps : 10;
                 int fr = int(c.animationTime * fps);
+                // Walking and running: the frame follows the ground covered, so the feet keep pace with the body
+                // (Fallout's frames each carry how far they move: their offsets add up to one stride).
+                if ((anim == 1 || anim == 19) && count > 0) {
+                    float stride = 0;
+                    for (const FrmFrame& f : a->directions[size_t(o.rotation)]) stride += std::sqrt(float(f.offsetX * f.offsetX + f.offsetY * f.offsetY));
+                    if (stride > 1.0f) {
+                        float covered = c.travelled;
+                        if (c.stepLeft - subTick > 0 && c.stepTime > 0 && c.fromTile >= 0) {
+                            const ScreenPos pa = g.centerOnScreen(g.posOf(c.fromTile)), pb = g.centerOnScreen(g.posOf(c.tile));
+                            const float step = std::sqrt(float((pa.x - pb.x) * (pa.x - pb.x) + (pa.y - pb.y) * (pa.y - pb.y)));
+                            covered -= step * (c.stepLeft - subTick) / c.stepTime;
+                        }
+                        fr = int(covered / stride * count);
+                    }
+                }
                 // Standing holds its first frame (the rest of a weapon's stand art is Fallout's idle fidget, which
                 // reads as reloading); walking loops; everything else plays once.
                 fr = c.animation == 0 ? 0 : (c.animation == 1 || c.animation == 19) ? fr % std::max(1, count) : std::min(fr, count - 1);
@@ -619,7 +682,7 @@ struct Game {
                 for (const Label& b : labels)
                     if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) y = b.y - h - 1, moved = true;
             }
-            labels.push_back({x, y, w, h, gi.tile});
+            labels.push_back({x, y, w, h, gi.tile, gi.pid, gi.loot});
             const bool under = mouseX >= x && mouseX < x + w && mouseY >= y - 10 && mouseY < y + h + 30;
             if (!showItems && !under) continue;
             if (x < 0 || y < 0 || x + w >= kW || y + h >= kH - 100) continue;
@@ -871,7 +934,7 @@ struct Game {
             // A hex at half scale is 16 x 6 pixels: a mark 8 x 3 in its middle reads as Diablo II's lines when they join.
             for (int yy = y - 1; yy <= y + 1; ++yy)
                 for (int xx = x - 4; xx <= x + 3; ++xx) {
-                    if (xx < 0 || xx >= kW || yy < 0 || yy >= kH - 55) continue;
+                    if (xx < 0 || xx >= kW || yy < 0 || yy >= kHudY) continue;
                     uint8_t* o = &frame.rgb[size_t(yy * kW + xx) * 3];
                     o[0] = uint8_t((o[0] * (256 - alpha) + c.r * alpha) >> 8);
                     o[1] = uint8_t((o[1] * (256 - alpha) + c.g * alpha) >> 8);
@@ -1038,13 +1101,149 @@ struct Game {
         }
     }
 
+    // ---- The Fallout HUD (the owner's request, Dec 6): Fallout 2's interface bar (IFACE.FRM) along the bottom, holding
+    // what Diablo II's control panel tells: life and Action Points as gauges at its ends (Diablo II's globes), Action
+    // Points also on its row of lights, stamina under them, the messages in its screen, the weapon (left click) and the
+    // chosen ability (right click) in its item box, hit points and armour class on its counters, the stimpaks (the
+    // belt) in its end box, experience under the screen. Its buttons open what Fallout's did: INV and CHA the character
+    // menu, the dial the game menu, the left red button swaps weapons, Skilldex the skills, MAP the automap, PIP the log.
+    static constexpr int kHudX = (kW - 640) / 2, kHudY = kH - 99;
+    void numbers(Image& img, int x, int y, int value, int digits) {  // Fallout's small counter digits (NUMBERS.FRM)
+        const Frm* f = intrface("NUMBERS.FRM");
+        if (!f) return;
+        value = std::clamp(value, 0, digits >= 3 ? 999 : 99);
+        for (int k = digits - 1; k >= 0; --k, value /= 10) blitFrm(img, f->directions[0][0], x + k * 10, y, (value % 10) * 9, 0, 9, 17);
+    }
+    void gauge(Image& img, int x, int y, int w, int h, float share, Rgb fill, const std::string& label, const std::string& value) {
+        // A gauge in Fallout's colours: an olive-edged well, filled from the bottom.
+        for (int yy = 0; yy < h; ++yy)
+            for (int xx = 0; xx < w; ++xx) {
+                const bool edge = xx < 2 || yy < 2 || xx >= w - 2 || yy >= h - 2;
+                const bool lit = !edge && yy >= h - 2 - int((h - 4) * std::clamp(share, 0.0f, 1.0f));
+                Rgb c = edge ? Rgb{110, 100, 60} : lit ? fill : Rgb{12, 18, 10};
+                if (lit && xx < w / 3) c = {uint8_t(std::min(255, fill.r + 40)), uint8_t(std::min(255, fill.g + 40)), uint8_t(std::min(255, fill.b + 40))};
+                uint8_t* o = &img.rgb[size_t((y + yy) * img.width + x + xx) * 3];
+                o[0] = c.r, o[1] = c.g, o[2] = c.b;
+            }
+        if (haveFont) {
+            font.draw(img, x + w / 2 - font.textWidth(label) / 2, y + 4, label, {0, 220, 0});
+            font.draw(img, x + w / 2 - font.textWidth(value) / 2, y + h - 14, value, {255, 255, 255});
+        }
+    }
+    void drawFalloutHud(Image& frame, int mx, int my) {
+        const Frm* iface = intrface("IFACE.FRM");
+        if (!iface) return;
+        const Critter& me = enc->fight->critters()[0];
+        const int X = kHudX, Y = kHudY;
+        const FrmFrame& bar = iface->directions[0][0];
+        // The ends past Fallout's 640: its plain metal, repeated.
+        for (int x = 0; x < X; x += 12) blitFrm(frame, bar, x, Y, 200, 0, std::min(12, X - x), 99);
+        for (int x = X + 640; x < kW; x += 12) blitFrm(frame, bar, x, Y, 200, 0, std::min(12, kW - x), 99);
+        blitFrm(frame, bar, X, Y);
+        // Life and Action Points: Diablo II's globes as Fallout gauges at the two ends.
+        gauge(frame, 8, Y + 6, 64, 88, float(me.hitPoints) / std::max(1, me.maxHitPoints), {170, 20, 20}, "LIFE",
+              std::to_string(std::max(0, me.hitPoints)));
+        gauge(frame, kW - 72, Y + 6, 64, 88, me.ap / std::max(1, me.maxAp), {30, 60, 200}, "AP", std::to_string(int(me.ap)));
+        // Action Points on Fallout's ten lights too.
+        if (const Frm* lit = intrface("HLGRN.FRM"))
+            for (int k = 0; k < 10; ++k)
+                if (me.ap >= me.maxAp * (k + 1) / 10.0f - 0.01f) blitFrm(frame, lit->directions[0][0], X + 316 + k * 9, Y + 14);
+        // Stamina under the lights (yellow), red when spent.
+        {
+            const float share = me.maxStamina > 0 ? me.stamina / me.maxStamina : 1.0f;
+            const int w = 92, x = X + 312, y = Y + 22;
+            for (int xx = 0; xx < w; ++xx) {
+                const bool lit = xx < int(w * share);
+                const Rgb c = lit ? (me.exhausted ? Rgb{200, 40, 30} : Rgb{220, 190, 40}) : Rgb{40, 35, 20};
+                for (int yy = 0; yy < 3; ++yy) {
+                    uint8_t* o = &frame.rgb[size_t((y + yy) * kW + x + xx) * 3];
+                    o[0] = c.r, o[1] = c.g, o[2] = c.b;
+                }
+            }
+        }
+        // The item box: the weapon in hand (left click) and the chosen ability (right click).
+        if (const Frm* plain = intrface("SATTKBUP.FRM")) blitFrm(frame, plain->directions[0][0], X + 266, Y + 27);
+        {
+            const int g = pc.wieldedGear();
+            const int32_t pid = g >= 0 ? pc.gear()[size_t(g)].pid : pc.wielded();
+            if (pid >= 0) drawItem(frame, pid, g >= 0 ? &pc.gear()[size_t(g)] : nullptr, X + 272, Y + 32, 118, 58, false);
+            const auto list = usable(me);
+            if (!list.empty()) {
+                const AbilityId a = list[size_t(selected)];
+                ui.icon(frame, a, X + 398, Y + 36);
+                if (haveFont) {
+                    const std::string cost = std::to_string(ability(a).apCost);
+                    font.draw(frame, X + 446 - font.textWidth(cost), Y + 82, cost, {0, 220, 0});
+                }
+            }
+        }
+        // Hit points and armour class on Fallout's counters.
+        numbers(frame, X + 477, Y + 39, std::max(0, me.hitPoints), 3);
+        numbers(frame, X + 467, Y + 75, std::max(0, me.armorClass), 4);  // over the art's sign too
+        // The belt: stimpaks in the end box.
+        if (const ItemProto* st = items.byName("Stimpak")) {
+            drawItem(frame, st->pid, nullptr, X + 582, Y + 38, 50, 40, false);
+            if (haveFont) font.draw(frame, X + 584, Y + 80, std::to_string(me.stimpaks) + " (1)", {0, 220, 0});
+        }
+        // The screen: the last messages in Fallout's green, newest at the bottom; experience under it.
+        if (haveFont) {
+            std::vector<std::string> lines;
+            for (auto it = messages.rbegin(); it != messages.rend() && lines.size() < 4; ++it) {
+                std::string t = it->second;
+                while (!t.empty() && font.textWidth(t) > 166) t.pop_back();
+                lines.push_back(t);
+            }
+            for (size_t k = 0; k < lines.size(); ++k) font.draw(frame, X + 26, Y + 78 - int(k) * 11, lines[k], {0, 220, 0});
+            font.draw(frame, X + 150, Y + 27, "Lv " + std::to_string(pc.level()), {255, 200, 80});
+        }
+        {
+            const Progress& pr = pc.progress();
+            const int from = experienceForLevel(pr.level), to = experienceForLevel(pr.level + 1);
+            const float share = to > from ? float(pr.experience - from) / float(to - from) : 0.0f;
+            for (int xx = 0; xx < int(166 * std::clamp(share, 0.0f, 1.0f)); ++xx)
+                for (int yy = 0; yy < 2; ++yy) {
+                    uint8_t* o = &frame.rgb[size_t((Y + 91 + yy) * kW + X + 26 + xx) * 3];
+                    o[0] = 230, o[1] = 200, o[2] = 60;
+                }
+        }
+        // Running or walking, under the right red button.
+        if (haveFont) font.draw(frame, X + 410, Y + 19, runToggle ? "RUN" : "WALK", runToggle ? Rgb{0, 220, 0} : Rgb{180, 180, 180});
+        // Tooltips for the buttons and gauges.
+        const std::pair<std::string, SDL_Rect> tips[] = {
+            {"Life " + std::to_string(std::max(0, me.hitPoints)) + " / " + std::to_string(me.maxHitPoints), {8, Y + 6, 64, 88}},
+            {"Action Points " + std::to_string(int(me.ap)) + " / " + std::to_string(me.maxAp), {kW - 72, Y + 6, 64, 88}},
+            {"Stamina " + std::to_string(int(me.stamina)) + " / " + std::to_string(int(me.maxStamina)), {X + 310, Y + 10, 96, 16}},
+            {"Inventory (I)", {X + 211, Y + 40, 32, 21}}, {"Game menu (Esc)", {X + 211, Y + 62, 32, 30}},
+            {"Swap weapons (W)", {X + 211, Y + 6, 32, 32}}, {"Run / walk (R)", {X + 518, Y + 6, 32, 32}},
+            {"Skills (S)", {X + 552, Y + 6, 84, 24}},       {"Automap (Tab)", {X + 528, Y + 39, 40, 17}},
+            {"Character (C)", {X + 528, Y + 58, 40, 17}},   {"Message log (M)", {X + 528, Y + 77, 40, 17}},
+            {"Stimpak (1)", {X + 578, Y + 33, 56, 62}},      {"Left: attack   Right: the chosen ability (click to choose)", {X + 266, Y + 27, 188, 67}}};
+        for (const auto& [text, r] : tips)
+            if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) ui.tooltip(frame, r.x + r.w / 2, r.y, {{text, d2::kWhite}});
+    }
+    // A click on the HUD; true when it was on it.
+    bool hudClick(int mx, int my) {
+        if (my < kHudY) return false;
+        const int X = kHudX, Y = kHudY;
+        auto in = [&](int x, int y, int w, int h) { return mx >= x && mx < x + w && my >= y && my < y + h; };
+        if (in(X + 211, Y + 40, 32, 21) || in(X + 528, Y + 58, 40, 17)) foOpen = !foOpen;
+        else if (in(X + 211, Y + 62, 32, 30)) menuOpen = true;
+        else if (in(X + 211, Y + 6, 32, 32)) swapWeapons();
+        else if (in(X + 518, Y + 6, 32, 32)) runToggle = !runToggle;
+        else if (in(X + 552, Y + 6, 84, 24) || in(X + 390, Y + 27, 64, 67)) skillsOpen = !skillsOpen;
+        else if (in(X + 528, Y + 39, 40, 17)) automap = !automap;
+        else if (in(X + 528, Y + 77, 40, 17)) logOpen = !logOpen;
+        else if (in(X + 578, Y + 33, 56, 62) && !enc->fight->quaff(0)) say("No stimpaks left.");
+        return true;
+    }
+
     // The skill choice: the abilities' icons in rows above the right skill button, as Diablo II's.
     int drawSkillChoice(Image& frame, int mx, int my) {
         const Critter& me = enc->fight->critters()[0];
         const auto list = usable(me);
         int over = -1;
         for (size_t k = 0; k < list.size(); ++k) {
-            const int x = kW - 165 - int(k % 8) * 48, y = kH - 48 - 48 * (1 + int(k / 8));
+            const int x = kHudX + 398 - int(k % 8) * 48, y = kHudY - 48 * (1 + int(k / 8));
             ui.icon(frame, list[k], x, y, int(k) == selected);
             for (int h = 0; h < 8; ++h)
                 if (hotkeys[size_t(h)] == list[k]) ui.text(frame, x + 2, y + 34, "F" + std::to_string(h + 1), d2::kWhite, true);
@@ -1063,7 +1262,7 @@ struct Game {
             }
             if (!line.empty()) tip.push_back({line, d2::kWhite});
             tip.push_back({std::string(a.toggle ? "Action Points a second: " : "Action Point cost: ") + std::to_string(a.apCost), d2::kBlue});
-            const int x = kW - 165 - (over % 8) * 48 + 24, y = kH - 48 - 48 * (1 + over / 8);
+            const int x = kHudX + 398 - (over % 8) * 48 + 24, y = kHudY - 48 * (1 + over / 8);
             ui.tooltip(frame, x, y, tip);
         }
         return over;
@@ -1251,7 +1450,7 @@ struct Game {
             {kFeet, 547, 186, 33, 33, "Feet"},      {kCharm, 582, 186, 33, 33, "Charm"}};
         return v;
     }
-    static constexpr int kFoX = 80, kFoY = 40;
+    static constexpr int kFoX = 80, kFoY = 18;  // above the Fallout HUD
     std::vector<int> foPack() const {  // the carried pieces not worn, in the order picked up
         std::vector<int> out;
         for (size_t k = 0; k < pc.gear().size(); ++k)
@@ -1786,21 +1985,15 @@ int main(int argc, char** argv) {
         if (overFallout) rightClick = false;
         const bool overInventory = (game.gearOpen && mx >= kW - 400 && mx < kW - 80 && my >= 60 && my < 492) || overFallout;
         const bool overCharacter = game.charOpen && mx >= 80 && mx < 400 && my >= 60 && my < 492;
-        const bool overPanel = my >= kH - 55 || (my >= kH - 104 && (mx < 117 || mx >= kW - 117));
+        const bool overPanel = my >= Game::kHudY;
+        if (leftClick && overPanel) game.hudClick(mx, my), leftClick = false;
         if (leftClick && overInventory) game.inventoryClick(mx, my), leftClick = false;
         // A piece on the cursor clicked onto the world falls at the hero's feet (Diablo II).
-        if (leftClick && game.held >= 0 && !overInventory && !(game.charOpen && mx < 400) && my < kH - 55) {
+        if (leftClick && game.held >= 0 && !overInventory && !(game.charOpen && mx < 400) && my < Game::kHudY) {
             game.dropHeld();
             leftClick = false;
         }
         if ((leftClick || rightClick) && overCharacter) leftClick = rightClick = false;
-        if (leftClick && mx >= kW - 165 && mx < kW - 117 && my >= kH - 48) game.skillsOpen = !game.skillsOpen, leftClick = false;
-        if (leftClick && mx >= 117 && mx < 165 && my >= kH - 48) leftClick = false;
-        if (leftClick && mx >= kW / 2 - 0x91 && mx <= kW / 2 - 0x80 && my >= kH - 0x1C && my <= kH - 8) {
-            game.runToggle = !game.runToggle;
-            me.running = game.runToggle;
-            leftClick = false;
-        }
         if (overPanel) leftClick = rightClick = false;
         const int hover = !overInventory && !overCharacter && !overPanel ? game.critterAt(mx, my) : -1;
         if (autoEnv) {
@@ -1847,7 +2040,8 @@ int main(int argc, char** argv) {
                         me.orderTarget = best;
                     }
                 } else if (!s.ground().empty()) {
-                    me.orderMove = s.ground().front().tile;
+                    const GroundItem& gi = s.ground().front();
+                    me.orderMove = game.pickTile = gi.tile, game.pickPid = gi.pid, game.pickLoot = gi.loot;
                 } else if (autoClock > 3) {
                     autoClock = 0;
                     game.newEncounter();
@@ -1867,29 +2061,48 @@ int main(int argc, char** argv) {
         }
         // Holding the left button keeps walking toward the cursor (Diablo II), unless attacking.
         if (leftHeld && !leftClick && !shift && me.fighting() && me.orderAttack < 0 && !game.menuOpen &&
-            !(game.gearOpen && mx >= kW - 400) && !(game.charOpen && mx < 400) && my < kH - 55) {
+            !(game.gearOpen && mx >= kW - 400) && !(game.charOpen && mx < 400) && !(game.foOpen && mx >= Game::kFoX && mx < Game::kFoX + 640 && my < Game::kFoY + 480) && my < Game::kHudY) {
             const int h = game.hexAt(mx, my);
             if (h >= 0) me.orderMove = h;
         }
         if (me.fighting()) {
-            if (leftClick && shift) {
-                // Shift: stand still and attack toward the cursor; only a foe in reach is hit.
-                if (hover >= 0 && s.factions().hostile(me.faction, s.critters()[size_t(hover)].faction)) {
-                    HexGrid g;
-                    if (g.distance(g.posOf(me.tile), g.posOf(s.critters()[size_t(hover)].tile)) <= me.weapon.range)
-                        me.orderAttack = hover;
-                    else
-                        me.facing = g.direction(g.posOf(me.tile), g.posOf(s.critters()[size_t(hover)].tile));
+            if ((leftClick || leftHeld) && shift && !game.menuOpen && my < kH - 99) {
+                // Shift: fire from where you stand (Diablo II), held for as long as the button is: at the foe under the
+                // cursor, else the first foe on the line toward it, else into nothing.
+                HexGrid g;
+                int target = hover >= 0 && s.factions().hostile(me.faction, s.critters()[size_t(hover)].faction) ? hover : -1;
+                const int aim = game.hexAt(mx, my);
+                if (target < 0 && aim >= 0) {
+                    HexPos p = g.posOf(me.tile);
+                    for (int k = 0; k < std::max(1, me.weapon.range) && target < 0; ++k) {
+                        if (p == g.posOf(aim)) break;
+                        p = g.neighbor(p, g.direction(p, g.posOf(aim)));
+                        for (size_t j = 1; j < s.critters().size(); ++j)
+                            if (s.critters()[j].fighting() && s.critters()[j].tile == g.tileOf(p) &&
+                                s.factions().hostile(me.faction, s.critters()[j].faction))
+                                target = int(j);
+                        if (!me.weapon.ranged) break;  // a blow reaches the next hex only
+                    }
                 }
-                me.orderMove = -1;
+                bool struck = false;
+                if (s.fireInPlace(0, target, aim, &struck) && !struck && me.weapon.sound)
+                    game.play({weaponSoundName('A', me.weapon.sound, 1, 1)}, me.tile);  // a shot into nothing
                 leftClick = false;
             }
             if (leftClick) {
                 int labelTile = -1;
                 for (const auto& l : game.labels)
-                    if (mx >= l.x && mx < l.x + l.w && my >= l.y && my < l.y + l.h) labelTile = l.tile;
+                    if (mx >= l.x && mx < l.x + l.w && my >= l.y && my < l.y + l.h)
+                        labelTile = l.tile, game.pickPid = l.pid, game.pickLoot = l.loot;
+                // Or the drop itself under the cursor (its hex).
+                if (labelTile < 0 && hover < 0) {
+                    const int h = game.hexAt(mx, my);
+                    for (const GroundItem& gi : s.ground())
+                        if (gi.tile == h) { labelTile = h, game.pickPid = gi.pid, game.pickLoot = gi.loot; break; }
+                }
                 if (labelTile >= 0) {
                     me.orderAttack = -1, me.orderMove = labelTile;
+                    game.pickTile = labelTile;
                 } else if (hover >= 0 && s.factions().hostile(me.faction, s.critters()[size_t(hover)].faction)) {
                     me.orderAttack = hover, me.orderMove = -1;
                 } else {
@@ -1924,7 +2137,7 @@ int main(int argc, char** argv) {
         while (acc >= Skirmish::kTick) {
             acc -= Skirmish::kTick;
             s.step();
-            if (s.critters()[0].fighting() && s.critters()[0].stepLeft <= 0) game.gather();
+            game.pickUpClicked();  // only what was clicked (Diablo II: walking over a drop doesn't take it)
         }
         // Engineering's robots get Fallout 2's robot art.
         for (size_t k = 1; k < s.critters().size(); ++k) {
@@ -1981,7 +2194,7 @@ int main(int argc, char** argv) {
         if (game.charOpen) game.drawCharacter(frame);
         if (game.gearOpen) game.drawInventory(frame, mx, my);
         if (game.foOpen) game.drawFalloutMenu(frame, mx, my);
-        game.drawPanel(frame, mx, my);
+        game.drawFalloutHud(frame, mx, my);  // Fallout's bar in place of Diablo II's control panel
         game.skillHover = game.skillsOpen ? game.drawSkillChoice(frame, mx, my) : -1;
         game.drawHeld(frame, mx, my);
         if (game.helpOpen) game.drawHelp(frame);

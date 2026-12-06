@@ -132,6 +132,12 @@ struct Critter {
     bool running = false;
     static constexpr float kRunShare = 0.55f;
     float stepTime = 0;  // how long the step in progress takes (for drawing it between hexes)
+    float travelled = 0;  // screen pixels walked or run in all (for animating the feet by distance)
+    // Stamina, Diablo II's: running drains it, standing or walking refills it; at none the critter walks until a
+    // quarter is back. maxStamina 0: no stamina (monsters run as they like).
+    float stamina = 0, maxStamina = 0;
+    bool exhausted = false;
+    float stuckSeconds = 0;  // a controlled critter's order to move, blocked this long
     int fid = -1;          // its art (critter list index), for drawing
     int weaponArt = 0;     // the weapon animation set in hand (0 none, 5 pistol, ...)
 
@@ -207,6 +213,10 @@ public:
 
     // Uses an ability on `target` (abilities.h); false when it can't (no AP, wrong weapon, not unlocked).
     bool useAbility(int i, AbilityId id, int target);
+    // Diablo II's Shift-click: an attack from where it stands. A foe given is attacked if a shot can reach it (twice the
+    // weapon's range) or a blow can (next to it); otherwise the shot goes toward `towardTile` into nothing. Returns
+    // false while the last attack is still under way; `struck` says whether a foe was attacked.
+    bool fireInPlace(int i, int target, int towardTile, bool* struck = nullptr);
     // How close `i` must be to use `id` on someone else (0: only on itself).
     int abilityReach(int i, AbilityId id) const;
     // Uses one of its stimpaks now; false with none left.

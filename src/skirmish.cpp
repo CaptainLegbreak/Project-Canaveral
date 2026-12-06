@@ -138,18 +138,40 @@ void Skirmish::stepToward(int i, int tile, bool away) {
             }
         }
     } else {
-        const auto path = findPath(level_, me.tile, tile, 200, [&](int t) { return occupied(t, i); }, true);
+        const auto path = findPath(level_, me.tile, tile, 200, [&](int t) { return occupied(t, i); }, true, true);
         if (!path.empty()) next = path.front();
+        // Someone standing on the next hex: a sidestep that keeps us as close to the goal, else wait for them.
+        if (next >= 0 && occupied(next, i)) {
+            int best = -1, bestD = 1 << 30;
+            const int now = g.distance(g.posOf(me.tile), g.posOf(tile));
+            for (int d = 0; d < kHexDirCount; ++d) {
+                const HexPos p = g.neighbor(g.posOf(me.tile), static_cast<HexDir>(d));
+                if (!g.contains(p)) continue;
+                const int t = g.tileOf(p);
+                if ((level_.block[t] & kBlockMove) || occupied(t, i)) continue;
+                const int dd = g.distance(p, g.posOf(tile));
+                if (dd <= now && dd < bestD) bestD = dd, best = t;
+            }
+            next = best;
+        }
     }
     if (next < 0 || occupied(next, i)) return;
     me.facing = g.direction(g.posOf(me.tile), g.posOf(next));
     me.fromTile = me.tile;
     me.tile = next;
     me.lastMoved = time_;
-    const bool run = me.running && !me.sneaking;
+    const bool run = me.running && !me.sneaking && !(me.maxStamina > 0 && me.exhausted);
     moveTimer_[i] = me.secondsPerHex * (run ? Critter::kRunShare : 1.0f) * (me.slowSeconds > 0 ? 2.0f : 1.0f) *
                     (me.hasteSeconds > 0 ? 0.6f : 1.0f);
     me.stepTime = me.stepLeft = moveTimer_[i];
+    {
+        const ScreenPos a = g.centerOnScreen(g.posOf(me.fromTile)), b = g.centerOnScreen(g.posOf(me.tile));
+        me.travelled += std::sqrt(float((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)));
+    }
+    if (run && me.maxStamina > 0) {
+        me.stamina = std::max(0.0f, me.stamina - me.stepTime * 9.0f);  // nine points a second of running
+        if (me.stamina <= 0) me.exhausted = true;
+    }
     const int moving = run ? 19 : 1;  // Fallout's running (AT) or walking (AB)
     if (me.animation != moving) animate(me, moving);
     NoiseKind step = away || run ? NoiseKind::Run : NoiseKind::Step;
@@ -1580,6 +1602,28 @@ void Skirmish::execute(int i, const AiDecision& d) {
     }
 }
 
+bool Skirmish::fireInPlace(int i, int target, int towardTile, bool* struck) {
+    Critter& me = critters_[size_t(i)];
+    if (struck) *struck = false;
+    if (!me.fighting() || me.cooldown > 0 || me.stagger > 0) return false;
+    HexGrid g;
+    me.orderMove = me.orderAttack = -1;
+    if (target >= 0 && critters_[size_t(target)].fighting()) {
+        const int d = g.distance(g.posOf(me.tile), g.posOf(critters_[size_t(target)].tile));
+        if (me.weapon.ranged ? d <= me.weapon.range * 2 : d <= 1) {
+            me.target = target;
+            attack(i, target);
+            if (struck) *struck = true;
+            return true;
+        }
+        towardTile = critters_[size_t(target)].tile;
+    }
+    if (towardTile >= 0 && towardTile != me.tile) me.facing = g.direction(g.posOf(me.tile), g.posOf(towardTile));
+    animate(me, me.weapon.ranged && me.weapon.animationCode ? 45 : 16);
+    me.cooldown = std::max(0.25f, me.weapon.secondsPerAttack);
+    return true;
+}
+
 int Skirmish::abilityReach(int i, AbilityId id) const {
     const Critter& me = critters_[size_t(i)];
     const Ability& a = ability(id);
@@ -1665,7 +1709,12 @@ void Skirmish::playerAct(int i) {
         } else if (moveTimer_[size_t(i)] <= 0) {
             const int before = me.tile;
             stepToward(i, me.orderMove, false);
-            if (critters_[size_t(i)].tile == before) me.orderMove = -1;  // no way there
+            if (critters_[size_t(i)].tile == before) {  // blocked: wait a moment (someone may move), then give up
+                me.stuckSeconds += kTick;
+                if (me.stuckSeconds > 1.0f) me.orderMove = -1, me.stuckSeconds = 0;
+            } else {
+                me.stuckSeconds = 0;
+            }
         }
     }
 }
@@ -1870,6 +1919,10 @@ void Skirmish::step() {
                 if (c.healSeconds <= 0) c.healPerSecond = 0;
             }
             c.hasteSeconds = std::max(0.0f, c.hasteSeconds - kTick);
+            if (c.maxStamina > 0 && (!c.running || time_ - c.lastMoved > 0.4f)) {
+                c.stamina = std::min(c.maxStamina, c.stamina + kTick * (time_ - c.lastMoved > 0.4f ? 6.0f : 3.0f));
+                if (c.exhausted && c.stamina >= c.maxStamina / 4) c.exhausted = false;
+            }
             c.markedSeconds = std::max(0.0f, c.markedSeconds - kTick);
             c.scannedSeconds = std::max(0.0f, c.scannedSeconds - kTick);
             c.hiddenSeconds = std::max(0.0f, c.hiddenSeconds - kTick);
