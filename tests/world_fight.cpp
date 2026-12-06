@@ -22,6 +22,7 @@
 #include "../src/itemlook.h"
 #include "../src/loot.h"
 #include "../src/monsters.h"
+#include "../src/treasure.h"
 #include "../src/loadout.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
@@ -161,24 +162,36 @@ int main(int argc, char** argv) {
     const bool haveFont = master->read("FONT1.FON", &fontBytes) && parseFon(fontBytes, &font);
     LootTable lootTable;
     lootTable.load(items);
+    TreasurePool treasure;
+    treasure.load(items, &lootTable);
     std::vector<LootItem> drops;
     std::mt19937 lootRng(argc > 10 ? unsigned(std::atoi(argv[10])) * 7919u : 5u);
     s.setOnDeath([&](Skirmish& sk, const Critter& dead, int killer) {
         if (dead.character || killer < 0 || !sk.critters()[size_t(killer)].character) return;
-        // Elites drop more and better (elites.h): a unique boss twice, a legendary enemy something legendary.
-        const EliteDrops ed = eliteDrops(EliteRank(dead.elite));
-        for (int chance = argc > 13 && std::string(argv[13]) == "uniques" ? 200 : ed.dropPercent; chance > 0; chance -= 100) {
-            if (std::uniform_int_distribution<int>(1, 100)(lootRng) > chance) continue;
-            const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]) + ed.magicFind;
-            // [uniques] after [elites]: every drop a unique (to see their finishes on the ground).
-            const bool allUniques = argc > 13 && std::string(argv[13]) == "uniques";
-            const LootItem it = allUniques ? lootTable.unique(uniqueList()[std::uniform_int_distribution<size_t>(
-                                                 0, uniqueList().size() - 1)(lootRng)].name)
-                                           : lootTable.rollAtLeast(dead.level, mf, Quality(ed.minimumQuality), lootRng);
-            if (it.pid < 0) continue;
+        // Its treasure class (treasure.h): nothing, caps, chems, ammunition or equipment, more and better from
+        // elites; never what it carried.
+        const bool allUniques = argc > 13 && std::string(argv[13]) == "uniques";
+        if (allUniques) {
+            // [uniques] after [elites]: every death drops a unique (to see their finishes on the ground).
+            const LootItem it = lootTable.unique(uniqueList()[std::uniform_int_distribution<size_t>(
+                0, uniqueList().size() - 1)(lootRng)].name);
+            if (it.pid < 0) return;
             drops.push_back(it);
             sk.ground().push_back({dead.tile, it.pid, 1, int(drops.size()) - 1});
             std::printf("  %s drops [%s] %s\n", dead.name.c_str(), qualityName(it.quality), it.name.c_str());
+            return;
+        }
+        const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]);
+        for (const TreasureDrop& d : treasure.roll(dead.level, EliteRank(dead.elite), mf, lootRng)) {
+            if (d.equipment) {
+                drops.push_back(d.item);
+                sk.ground().push_back({dead.tile, d.pid, 1, int(drops.size()) - 1});
+                std::printf("  %s drops [%s] %s\n", dead.name.c_str(), qualityName(d.item.quality), d.item.name.c_str());
+            } else {
+                sk.ground().push_back({dead.tile, d.pid, d.count});
+                const ItemProto* p = items.byPid(d.pid);
+                std::printf("  %s drops %d %s\n", dead.name.c_str(), d.count, p ? p->name.c_str() : "?");
+            }
         }
     });
     Critter hero;

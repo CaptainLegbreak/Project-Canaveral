@@ -43,6 +43,7 @@ add_library(canaveral_core STATIC
     src/lootdata.cpp
     src/elites.cpp
     src/monsters.cpp
+    src/treasure.cpp
     src/font.cpp
     src/script.cpp
     src/scriptvm.cpp

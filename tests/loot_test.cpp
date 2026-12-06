@@ -6,6 +6,7 @@
 #include "../src/itemart.h"
 #include "../src/itemlook.h"
 #include "../src/loot.h"
+#include "../src/treasure.h"
 
 #include <cstdio>
 #include <map>
@@ -158,6 +159,36 @@ int main() {
         t.load(more);
         CHECK(LootTable::accessorySlot(*more.byName("Brotherhood Bracelet")) == kHand &&
               LootTable::accessorySlot(*more.byName("Night Vision Goggles")) == kHead && t.accessoryBaseCount() == 4);
+    }
+
+    // ---- Treasure classes (treasure.h): what monsters drop, only from the pool ----
+    {
+        ItemProto capsP = trinket(41, "Bottle Caps"), stimP = trinket(40, "Stimpak"), ammoP = trinket(29, "10mm JHP");
+        capsP.kind = stimP.kind = ammoP.kind = ItemKind::Misc;
+        std::vector<ItemProto> list = {knife, pistol, suit(1, "Leather Armor", 15, 2, 25), capsP, stimP, ammoP};
+        const ItemLibrary lib = ItemLibrary::fromList(list);
+        LootTable lt;
+        lt.load(lib);
+        TreasurePool pool;
+        pool.load(lib, &lt);
+        CHECK(pool.capsPid() == 41);
+        std::mt19937 r(9);
+        int normalEmpty = 0, uniqueEquipment = 0, capsLow = 0, capsHigh = 0;
+        for (int k = 0; k < 1000; ++k) {
+            const auto d = pool.roll(3, EliteRank::Normal, 0, r);
+            normalEmpty += d.empty();
+            const auto u = pool.roll(3, EliteRank::Unique, 0, r);
+            bool eq = false;
+            for (const TreasureDrop& t : u) eq |= t.equipment && t.item.quality >= Quality::Magic;
+            uniqueEquipment += eq;
+            for (const TreasureDrop& t : pool.roll(2, EliteRank::Champion, 0, r)) if (t.pid == 41) capsLow += t.count;
+            for (const TreasureDrop& t : pool.roll(30, EliteRank::Champion, 0, r)) if (t.pid == 41) capsHigh += t.count;
+        }
+        std::printf("treasure: a normal monster drops nothing %d times in 1000; a unique always drops magic or better: %d\n",
+                    normalEmpty, uniqueEquipment);
+        CHECK(normalEmpty > 500 && normalEmpty < 700);
+        CHECK(uniqueEquipment == 1000);
+        CHECK(capsHigh > capsLow * 5);
     }
 
     // ---- The tables ----
