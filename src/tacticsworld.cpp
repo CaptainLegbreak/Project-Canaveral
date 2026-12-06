@@ -86,7 +86,7 @@ int tacticsDirFor(HexDir d) {
     const ScreenPos p = g.centerOnScreen(a), q = g.centerOnScreen(g.neighbor(a, d));
     const double angle = std::atan2(double(p.y - q.y), double(q.x - p.x)) * 180.0 / 3.14159265358979;  // 0 right, 90 up
     const int step = int(std::lround(angle / 45.0));
-    return ((3 + step) % 8 + 8) % 8;
+    return ((3 - step) % 8 + 8) % 8;
 }
 
 }  // namespace canaveral

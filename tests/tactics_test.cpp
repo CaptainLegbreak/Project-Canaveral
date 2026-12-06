@@ -2,6 +2,7 @@
 // a second house's roof next door.
 #include "../src/tactics.h"
 #include "../src/tacticsanim.h"
+#include "../src/tacticsworld.h"
 
 #include <cstdio>
 #include <string>
@@ -104,6 +105,10 @@ int main() {
     int differ = 0;
     for (unsigned k = 0; k < 20; ++k) differ += tacticsLook(k).skin.r != tacticsLook(k + 1).skin.r;
     CHECK(differ >= 10);
+    // Fallout's hex directions on Tactics' eight: east is right (3), west left (7), the others between.
+    CHECK(tacticsDirFor(HexDir::E) == 3 && tacticsDirFor(HexDir::W) == 7);
+    CHECK(tacticsDirFor(HexDir::NE) == 2 || tacticsDirFor(HexDir::NE) == 1);
+    CHECK(tacticsDirFor(HexDir::SW) == 6 || tacticsDirFor(HexDir::SW) == 5);
     if (failures) return 1;
     std::printf("tactics: ok\n");
     return 0;

@@ -29,8 +29,9 @@ struct TacticsWorld {
 TacticsWorld buildTacticsWorld(const TacticsMap& map, const std::vector<TacticsTileType>& types,
                                const std::vector<bool>& seeThrough, const std::vector<bool>& invisible);
 
-// Tactics' eight directions for one of Fallout's six hex directions (the sprite's direction index: 0 faces the lower
-// left, then round through down, lower right, right, upper right, up, upper left and left).
+// Tactics' eight directions for one of Fallout's six hex directions (the sprite's direction index, clockwise on
+// screen: 0 faces the upper left, 1 up, 2 the upper right, 3 right, 4 the lower right, 5 down, 6 the lower left, 7 left;
+// read from the sprites themselves).
 int tacticsDirFor(HexDir d);
 
 }  // namespace canaveral

@@ -152,6 +152,10 @@ int main(int argc, char** argv) {
                     c.weapon = weaponFrom(*w, ammo);
                     if (c.weapon.ranged) c.packet.preferredRange = std::min(c.weapon.range, 8);
                 }
+                // Armour that goes with the sprite drawn: the squad in metal, raiders in leather (tribals in none).
+                const char* armour = squad ? "Metal Armor" : (added % 3 == 2 ? nullptr : "Leather Armor");
+                if (armour)
+                    if (const ItemProto* a = items.byName(armour)) wearArmor(c, *a);
                 c.name = std::string(squad ? "Squad " : "Raider ") + std::to_string(added + 1);
                 s.add(c);
                 looks.push_back({squad ? "sprites/characters/metalmale.spr"
@@ -306,6 +310,10 @@ int main(int argc, char** argv) {
     int squadUp = 0, raidersUp = 0;
     for (const Critter& c : s.critters())
         if (c.fighting()) (c.faction == f.find("Player") ? squadUp : raidersUp)++;
+    // What the squad's first fighter did, from the fight's log.
+    int shown = 0;
+    for (const SkirmishEvent& e : s.log())
+        if (e.text.find("Squad 1") != std::string::npos && shown++ < 12) std::printf("  %5.1f %s\n", e.time, e.text.c_str());
     for (const Critter& c : s.critters())
         std::printf("  %s: %d/%d hp, tile %d, animation %d (%.1f s)%s\n", c.name.c_str(), c.hitPoints, c.maxHitPoints, c.tile,
                     c.animation, c.animationTime, c.escaped() ? ", fled" : "");
