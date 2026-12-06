@@ -205,3 +205,16 @@ target_link_libraries(world_fight canaveral_core)
 # A conversation that turns into a fight on a living map: talk_fight <Fallout folder> <MAP> <out dir> [weapon]
 add_executable(talk_fight tests/talk_fight.cpp)
 target_link_libraries(talk_fight canaveral_core)
+
+# The playable prototype (play/play.cpp): built when SDL2 is found.
+find_package(SDL2 QUIET)
+if(SDL2_FOUND)
+    add_executable(canaveral_play play/play.cpp)
+    if(TARGET SDL2::SDL2main)
+        target_link_libraries(canaveral_play SDL2::SDL2main)
+    endif()
+    target_link_libraries(canaveral_play canaveral_core SDL2::SDL2)
+    if(MINGW)
+        target_link_options(canaveral_play PRIVATE -static -static-libgcc -static-libstdc++ -mwindows)
+    endif()
+endif()

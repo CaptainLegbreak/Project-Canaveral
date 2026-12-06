@@ -79,6 +79,11 @@ struct Critter {
     // mark on a foe (seconds left).
     int summoner = -1;
     AbilityId summonKind = AbilityId::Count;
+    // Played by a person, not the AI: walks where it is sent, attacks what it is told to, uses the ability it is told
+    // to (going into reach first), and nothing else.
+    bool controlled = false;
+    int orderMove = -1, orderAttack = -1, orderTarget = -1;
+    AbilityId orderAbility = AbilityId::Count;
     float lifeSeconds = 0, markedSeconds = 0;
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
@@ -189,10 +194,15 @@ public:
 
     // Uses an ability on `target` (abilities.h); false when it can't (no AP, wrong weapon, not unlocked).
     bool useAbility(int i, AbilityId id, int target);
+    // How close `i` must be to use `id` on someone else (0: only on itself).
+    int abilityReach(int i, AbilityId id) const;
+    // Uses one of its stimpaks now; false with none left.
+    bool quaff(int i);
 
 private:
     // The ability a character's AI picks against its target now (Count: just attack).
     AbilityId chooseAbility(int i) const;
+    void playerAct(int i);  // a controlled critter's tick
     // Medicine and Leadership: the support ability worth using now and on whom (Count when none).
     std::pair<AbilityId, int> chooseSupport(int i) const;
     // The strongest Leadership aura of this kind round `who` (its line percent; 0 when none is in reach).

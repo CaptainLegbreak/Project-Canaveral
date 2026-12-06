@@ -1335,6 +1335,87 @@ void Skirmish::execute(int i, const AiDecision& d) {
     }
 }
 
+int Skirmish::abilityReach(int i, AbilityId id) const {
+    const Critter& me = critters_[size_t(i)];
+    const Ability& a = ability(id);
+    if (a.toggle) return 0;
+    switch (id) {
+        case AbilityId::Charge: return 5;
+        case AbilityId::FieldDressing: return 1;
+        case AbilityId::Revive: return 3;
+        case AbilityId::Persuade: return 8;
+        case AbilityId::StimBurst: case AbilityId::Purge: case AbilityId::AdrenalineShot: case AbilityId::Intimidate:
+        case AbilityId::CommandersCall: case AbilityId::StaticField: case AbilityId::KnifeFan: case AbilityId::RemoteDetonation:
+        case AbilityId::FieldRepair: case AbilityId::DeployTurret: case AbilityId::Eyebot: case AbilityId::MisterHandy:
+        case AbilityId::Protectron: case AbilityId::Assaultron: case AbilityId::SentryBot: case AbilityId::GroundPound:
+        case AbilityId::Whirlwind:
+            return 0;
+        default: break;
+    }
+    if (a.line == SkillLine::Demolitions) return 8;
+    return std::max(1, me.weapon.range);
+}
+
+bool Skirmish::quaff(int i) {
+    Critter& me = critters_[size_t(i)];
+    if (me.stimpaks <= 0 || !me.fighting()) return false;
+    --me.stimpaks;
+    if (me.stimpakPid >= 0 && --me.inventory[me.stimpakPid] <= 0) me.inventory.erase(me.stimpakPid);
+    animate(me, 11);
+    say(me.name + " uses a stimpak: " + applyDrug(me, me.stimpak, rng_));
+    if (std::find(me.abilities.begin(), me.abilities.end(), AbilityId::ChemMastery) != me.abilities.end())
+        me.healPerSecond = std::max(me.healPerSecond, 2.0f + me.linePercent[size_t(SkillLine::Medicine)] / 50.0f),
+        me.healSeconds = 10.0f;
+    return true;
+}
+
+void Skirmish::playerAct(int i) {
+    Critter& me = critters_[size_t(i)];
+    HexGrid g;
+    auto reach = [&](int t, int r) { return g.distance(g.posOf(me.tile), g.posOf(critters_[size_t(t)].tile)) <= r; };
+    if (me.orderAbility != AbilityId::Count) {
+        const AbilityId id = me.orderAbility;
+        const int r = abilityReach(i, id);
+        int t = me.orderTarget >= 0 ? me.orderTarget : i;
+        if (r == 0) t = me.orderTarget >= 0 && id != AbilityId::StimBurst ? me.orderTarget : i;
+        const Critter& tc = critters_[size_t(t)];
+        if (t != i && !tc.alive() && id != AbilityId::Revive) {
+            me.orderAbility = AbilityId::Count;
+        } else if (t == i || r == 0 || reach(t, r)) {
+            if (me.cooldown > 0) return;
+            me.orderAbility = AbilityId::Count;
+            if (!useAbility(i, id, t)) say("  (" + std::string(ability(id).name) + " can't be used now)");
+            return;
+        } else {
+            stepToward(i, tc.tile, false);
+            return;
+        }
+    }
+    if (me.orderAttack >= 0) {
+        const Critter& t = critters_[size_t(me.orderAttack)];
+        if (!t.fighting()) {
+            me.orderAttack = -1;
+        } else {
+            me.target = me.orderAttack;
+            if (reach(me.orderAttack, me.weapon.range)) {
+                if (me.cooldown <= 0) attack(i, me.orderAttack);
+            } else {
+                stepToward(i, t.tile, false);
+            }
+            return;
+        }
+    }
+    if (me.orderMove >= 0) {
+        if (me.tile == me.orderMove) {
+            me.orderMove = -1;
+        } else if (moveTimer_[size_t(i)] <= 0) {
+            const int before = me.tile;
+            stepToward(i, me.orderMove, false);
+            if (critters_[size_t(i)].tile == before) me.orderMove = -1;  // no way there
+        }
+    }
+}
+
 void Skirmish::act(int i) {
     Critter& me = critters_[i];
     me.cooldown = std::max(0.0f, me.cooldown - kTick);
@@ -1346,6 +1427,10 @@ void Skirmish::act(int i) {
     if (me.windup > 0) {  // a telegraphed action finishing its wind-up
         me.windup -= kTick;
         if (me.windup <= 0) execute(i, me.pending);
+        return;
+    }
+    if (me.controlled) {
+        playerAct(i);
         return;
     }
     AiSituation s;
