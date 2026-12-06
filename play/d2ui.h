@@ -104,7 +104,7 @@ class D2Ui {
 public:
     MpqSet mpq;
     Palette256 pal{};
-    D2Font font16, font8, exocet;
+    D2Font font16, font8, exocet, big;  // big: font42, the game menu's
     Dc6 ctrl, globes, overlap, invchar, border, runButton;
     Dc6 icons[d2::kIconFiles];
     bool ok = false;
@@ -129,6 +129,7 @@ public:
              dc6(p + "invchar6.dc6", &invchar) && dc6(p + "800borderframe.dc6", &border) && dc6(p + "runbutton.dc6", &runButton) &&
              font16.load(mpq, "data\\local\\font\\latin\\font16") && font8.load(mpq, "data\\local\\font\\latin\\font8");
         if (!exocet.load(mpq, "data\\local\\font\\latin\\fontexocet10")) exocet = font16;
+        big.load(mpq, "data\\local\\font\\latin\\font42");
         const char* names[] = {"Am", "Ba", "Ne", "Pa", "So", "As", "Dr", ""};
         for (int k = 0; k < d2::kIconFiles; ++k) dc6("data\\global\\ui\\SPELLS\\" + std::string(names[k]) + "Skillicon.dc6", &icons[k]);
         return ok;

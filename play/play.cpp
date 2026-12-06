@@ -157,6 +157,10 @@ struct Game {
     size_t logSeen = 0;
     int selected = 0;  // ability index into the hero's list
     bool gearOpen = false, paused = false, helpOpen = true, charOpen = false, skillsOpen = false;
+    bool menuOpen = false, logOpen = false;  // Diablo II's Esc game menu, and its message log (M)
+    bool showItems = false;                  // Alt held: every drop's name, as Diablo II
+    std::array<AbilityId, 8> hotkeys{};      // F1-F8, assigned by hovering an ability in the skill choice
+    std::vector<std::pair<float, std::string>> history;  // every message, for the message log
     D2Ui ui;
     bool runToggle = true;
     std::vector<std::string> invenList;          // ART\INVEN\INVEN.LST
@@ -166,10 +170,12 @@ struct Game {
     Uint32 now = 0;
     int kills = 0, encountersWon = 0;
     ScreenPos cam{};
+    int mouseX = 0, mouseY = 0, skillHover = -1;
     float subTick = 0;  // seconds since the last simulation tick, to draw walkers smoothly between ticks
 
     void say(const std::string& s) {
         messages.push_back({float(SDL_GetTicks()) / 1000.0f, s});
+        history.push_back(messages.back());
         while (messages.size() > 6) messages.pop_front();
         std::printf("%s\n", s.c_str());
     }
@@ -597,6 +603,8 @@ struct Game {
                     if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) y = b.y - h - 1, moved = true;
             }
             labels.push_back({x, y, w, h, gi.tile});
+            const bool under = mouseX >= x && mouseX < x + w && mouseY >= y - 10 && mouseY < y + h + 30;
+            if (!showItems && !under) continue;
             if (x < 0 || y < 0 || x + w >= kW || y + h >= kH - 100) continue;
             ui.shade(frame, x, y, w, h, 60);
             ui.text(frame, x + 4, y, name, col);
@@ -757,7 +765,8 @@ struct Game {
         for (size_t k = 0; k < list.size(); ++k) {
             const int x = kW - 165 - int(k % 8) * 48, y = kH - 48 - 48 * (1 + int(k / 8));
             ui.icon(frame, list[k], x, y, int(k) == selected);
-            if (k < 8) ui.text(frame, x + 2, y + 34, "F" + std::to_string(k + 1), d2::kWhite, true);
+            for (int h = 0; h < 8; ++h)
+                if (hotkeys[size_t(h)] == list[k]) ui.text(frame, x + 2, y + 34, "F" + std::to_string(h + 1), d2::kWhite, true);
             if (mx >= x && mx < x + 48 && my >= y && my < y + 48) over = int(k);
         }
         if (over >= 0) {
@@ -915,22 +924,46 @@ struct Game {
     }
 
     void drawHelp(Image& frame) {
-        const char* lines[] = {"Fallout Canaveral - prototype",
+        // Diablo II's own keys.
+        const char* lines[] = {"Fallout Canaveral - prototype (Diablo II's keys)",
                                "",
-                               "Left click: walk, attack, or pick up a drop's name",
-                               "Right click: use the ability on the right button",
-                               "F1-F8 or the wheel: choose an ability; S or the right button: all of them",
-                               "1 or Q: stimpak (the belt)     R: run / walk",
-                               "I: inventory     C: character     Space: pause",
-                               "N: next encounter (or get back up after dying)",
-                               "H: this help     Esc: quit",
+                               "Left click: move / attack (hold to keep going)    Right click: right skill",
+                               "Shift: stand still    Ctrl: run    Alt: show items    R: toggle run / walk",
+                               "S: skill speed bar (hover a skill and press F1-F8 to bind it)",
+                               "F1-F8: skill hotkeys    Mouse wheel: previous / next skill",
+                               "1-4: use belt (1: stimpak)",
+                               "I or B: inventory    C or A: character    T: skill tree (speed bar for now)",
+                               "M: message log    N: clear messages    Space: clear screen",
+                               "H: help    Esc: game menu (next encounter, exit)",
                                "",
                                "Elites: blue champions, gold uniques, orange legendary.",
-                               "",
                                "Click to start."};
-        const int w = 560, h = 16 * 13 + 30, x = (kW - w) / 2, y = 120;
+        const int w = 700, h = 16 * 13 + 30, x = (kW - w) / 2, y = 120;
         ui.shade(frame, x, y, w, h, 40);
         for (int k = 0; k < 13; ++k) ui.centred(frame, kW / 2, y + 14 + k * 16, lines[k], k == 0 ? d2::kGold : d2::kWhite);
+    }
+
+    // Diablo II's Esc menu: its entries in its big font, centred; returns the one under the mouse.
+    int drawMenu(Image& frame, int mx, int my) {
+        const char* entries[] = {"NEXT ENCOUNTER", "EXIT GAME", "RETURN TO GAME"};
+        ui.shade(frame, 0, 0, kW, kH, 140);
+        int over = -1;
+        for (int k = 0; k < 3; ++k) {
+            const int y = 200 + k * 60, w = menuFont().width(entries[k]);
+            const bool on = my >= y - 6 && my < y + 44 && mx >= kW / 2 - w / 2 - 20 && mx < kW / 2 + w / 2 + 20;
+            if (on) over = k;
+            menuFont().draw(frame, kW / 2 - w / 2, y, entries[k], on ? d2::kWhite : d2::kGold, ui.pal);
+        }
+        return over;
+    }
+    const D2Font& menuFont() const { return ui.big.glyphs.frames.empty() ? ui.exocet : ui.big; }
+
+    // The message log (M): the last thirty lines.
+    void drawLog(Image& frame) {
+        ui.shade(frame, 20, 20, kW - 40, 470, 50);
+        int y = 30;
+        for (size_t k = history.size() > 28 ? history.size() - 28 : 0; k < history.size(); ++k, y += 16)
+            ui.text(frame, 30, y, history[k].second.substr(0, 95), d2::kWhite);
     }
 };
 
@@ -1021,6 +1054,19 @@ int main(int argc, char** argv) {
         SDL_Delay(16);
     }
     if (!game.makeHero(chosen)) return 1;
+    {
+        const auto l = game.usable(game.heroCritter());
+        for (size_t k = 0; k < l.size() && k < 8; ++k) game.hotkeys[k] = l[k];  // bound in order to start with
+        for (size_t k = l.size(); k < 8; ++k) game.hotkeys[k] = AbilityId::Count;
+    }
+    auto nextEncounter = [&]() {
+        if (!game.enc->fight->critters()[0].alive()) {
+            game.say("You get back up, patched together. -" + std::to_string(game.caps / 4) + " caps.");
+            game.caps -= game.caps / 4;
+        }
+        game.stimpaks = std::max(game.stimpaks, game.enc->fight->critters()[0].stimpaks);
+        game.newEncounter();
+    };
     game.newEncounter();
     if (!game.enc) return 1;
     Uint64 last = SDL_GetPerformanceCounter();
@@ -1040,38 +1086,64 @@ int main(int argc, char** argv) {
                     break;
                 case SDL_MOUSEWHEEL: game.selected += ev.wheel.y > 0 ? -1 : 1; break;
                 case SDL_KEYDOWN: {
+                    // Diablo II's default keys.
                     const SDL_Keycode k = ev.key.keysym.sym;
+                    const bool anyPanel = game.gearOpen || game.helpOpen || game.charOpen || game.skillsOpen || game.logOpen;
                     if (k == SDLK_ESCAPE) {
-                        if (game.gearOpen || game.helpOpen || game.charOpen || game.skillsOpen)
-                            game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = false;
-                        else running = false;
+                        if (game.menuOpen) game.menuOpen = false;
+                        else if (anyPanel) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = false;
+                        else if (!game.enc->fight->critters()[0].alive()) nextEncounter();  // "Press ESC to continue"
+                        else game.menuOpen = true;
+                        break;
                     }
-                    if (k >= SDLK_F1 && k <= SDLK_F8) game.selected = int(k - SDLK_F1);
-                    if ((k == SDLK_q || k == SDLK_1) && !game.enc->fight->quaff(0)) game.say("No stimpaks left.");
+                    if (game.menuOpen) break;
+                    if (k >= SDLK_F1 && k <= SDLK_F8) {
+                        const int h = int(k - SDLK_F1);
+                        const auto l = game.usable(game.enc->fight->critters()[0]);
+                        if (game.skillsOpen && game.skillHover >= 0 && game.skillHover < int(l.size())) {
+                            // Binding: the hovered skill takes this key (and leaves any other it had).
+                            for (AbilityId& hk : game.hotkeys)
+                                if (hk == l[size_t(game.skillHover)]) hk = AbilityId::Count;
+                            game.hotkeys[size_t(h)] = l[size_t(game.skillHover)];
+                        } else if (game.hotkeys[size_t(h)] != AbilityId::Count) {
+                            for (size_t j = 0; j < l.size(); ++j)
+                                if (l[j] == game.hotkeys[size_t(h)]) game.selected = int(j);
+                        }
+                    }
+                    if (k == SDLK_1 && !game.enc->fight->quaff(0)) game.say("No stimpaks left.");
                     if (k == SDLK_i || k == SDLK_b) game.gearOpen = !game.gearOpen;
                     if (k == SDLK_c || k == SDLK_a) game.charOpen = !game.charOpen;
                     if (k == SDLK_s || k == SDLK_t) game.skillsOpen = !game.skillsOpen;
                     if (k == SDLK_h) game.helpOpen = !game.helpOpen;
+                    if (k == SDLK_m) game.logOpen = !game.logOpen;
+                    if (k == SDLK_n) game.messages.clear();
+                    if (k == SDLK_SPACE) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = false;
                     if (k == SDLK_r) {
                         game.runToggle = !game.runToggle;
                         game.enc->fight->critter(0).running = game.runToggle;
-                    }
-                    if (k == SDLK_SPACE) game.paused = !game.paused;
-                    if (k == SDLK_n) {
-                        if (!game.enc->fight->critters()[0].alive()) {
-                            game.say("You get back up, patched together. -" + std::to_string(game.caps / 4) + " caps.");
-                            game.caps -= game.caps / 4;
-                        }
-                        game.stimpaks = std::max(game.stimpaks, game.enc->fight->critters()[0].stimpaks);
-                        game.newEncounter();
                     }
                     break;
                 }
                 default: break;
             }
         }
+        if (game.menuOpen && leftClick) {
+            Image scratch = frame;
+            const int pick = game.drawMenu(scratch, mx, my);
+            if (pick == 0) game.menuOpen = false, nextEncounter();
+            if (pick == 1) running = false;
+            if (pick == 2) game.menuOpen = false;
+            leftClick = rightClick = false;
+        }
+        if (game.menuOpen) leftClick = rightClick = false;
+        const SDL_Keymod mods = SDL_GetModState();
+        const bool shift = mods & KMOD_SHIFT, ctrl = mods & KMOD_CTRL;
+        game.showItems = mods & KMOD_ALT;
+        game.mouseX = mx, game.mouseY = my;
+        const bool leftHeld = !game.menuOpen && (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT));
         Skirmish& s = *game.enc->fight;
         Critter& me = s.critter(0);
+        me.running = game.runToggle || ctrl;  // Ctrl runs while held, as Diablo II's Run key
         const auto list = game.usable(me);
         if (!list.empty()) game.selected = (game.selected % int(list.size()) + int(list.size())) % int(list.size());
         if (game.helpOpen && (leftClick || rightClick)) {
@@ -1094,11 +1166,12 @@ int main(int argc, char** argv) {
         if (overPanel) leftClick = rightClick = false;
         const int hover = !overInventory && !overCharacter && !overPanel ? game.critterAt(mx, my) : -1;
         if (autoEnv) {
-            game.helpOpen = false;
+            if (!showPanels) game.helpOpen = false;
             autoClock += 0.016f;
             if (showPanels) {
-                const int phase = int(SDL_GetTicks() / 6000) % 4;
+                const int phase = int(SDL_GetTicks() / 6000) % 7;
                 game.gearOpen = phase == 1, game.charOpen = phase == 2, game.skillsOpen = phase == 3;
+                game.menuOpen = phase == 4, game.logOpen = phase == 5, game.helpOpen = phase == 6, game.showItems = true;
                 mx = phase == 1 ? kW - 400 + 18 + 15 : phase == 3 ? kW - 165 - 30 : 400, my = phase == 1 ? 60 + 255 + 15 : phase == 3 ? kH - 80 : 300;
             }
             if (me.fighting() && me.hitPoints * 5 < me.maxHitPoints * 2) s.quaff(0);
@@ -1136,7 +1209,25 @@ int main(int argc, char** argv) {
             const int over = game.drawSkillChoice(scratch, mx, my);
             if (over >= 0) game.selected = over, game.skillsOpen = false, leftClick = false;
         }
+        // Holding the left button keeps walking toward the cursor (Diablo II), unless attacking.
+        if (leftHeld && !leftClick && !shift && me.fighting() && me.orderAttack < 0 && !game.menuOpen &&
+            !(game.gearOpen && mx >= kW - 400) && !(game.charOpen && mx < 400) && my < kH - 55) {
+            const int h = game.hexAt(mx, my);
+            if (h >= 0) me.orderMove = h;
+        }
         if (me.fighting()) {
+            if (leftClick && shift) {
+                // Shift: stand still and attack toward the cursor; only a foe in reach is hit.
+                if (hover >= 0 && s.factions().hostile(me.faction, s.critters()[size_t(hover)].faction)) {
+                    HexGrid g;
+                    if (g.distance(g.posOf(me.tile), g.posOf(s.critters()[size_t(hover)].tile)) <= me.weapon.range)
+                        me.orderAttack = hover;
+                    else
+                        me.facing = g.direction(g.posOf(me.tile), g.posOf(s.critters()[size_t(hover)].tile));
+                }
+                me.orderMove = -1;
+                leftClick = false;
+            }
             if (leftClick) {
                 int labelTile = -1;
                 for (const auto& l : game.labels)
@@ -1173,7 +1264,7 @@ int main(int argc, char** argv) {
         const Uint64 now = SDL_GetPerformanceCounter();
         const float dt = std::min(0.25f, float(now - last) / float(SDL_GetPerformanceFrequency()));
         last = now;
-        if (!game.paused && !game.helpOpen) acc += dt;
+        if (!game.menuOpen && !game.helpOpen) acc += dt;  // the game menu pauses, as in single player
         while (acc >= Skirmish::kTick) {
             acc -= Skirmish::kTick;
             s.step();
@@ -1201,6 +1292,7 @@ int main(int argc, char** argv) {
                 t.find("builds") == std::string::npos && t.find("gets back up") == std::string::npos && t.find("can't") == std::string::npos)
                 continue;
             game.messages.push_back({float(SDL_GetTicks()) / 1000.0f, t[0] == ' ' ? t.substr(2) : t});
+            game.history.push_back(game.messages.back());
             while (game.messages.size() > 6) game.messages.pop_front();
         }
         // Experience: the hero's kills feed the character; a new level makes him stronger at once.
@@ -1222,7 +1314,7 @@ int main(int argc, char** argv) {
             if (announced != game.enc.get()) {
                 announced = game.enc.get();
                 ++game.encountersWon;
-                game.say("The area is clear. Gather the drops, then N for the next encounter.");
+                game.say("The area is clear. Gather the drops, then Esc for the next encounter.");
             }
         }
         // Drawing: the world, then Diablo II's interface over it.
@@ -1231,13 +1323,14 @@ int main(int argc, char** argv) {
         if (game.charOpen) game.drawCharacter(frame);
         if (game.gearOpen) game.drawInventory(frame, mx, my);
         game.drawPanel(frame, mx, my);
-        if (game.skillsOpen) game.drawSkillChoice(frame, mx, my);
+        game.skillHover = game.skillsOpen ? game.drawSkillChoice(frame, mx, my) : -1;
         if (game.helpOpen) game.drawHelp(frame);
         if (!s.critters()[0].alive()) {
             game.ui.exocet.draw(frame, kW / 2 - game.ui.exocet.width("YOU HAVE DIED") / 2, 230, "YOU HAVE DIED", d2::kRed, game.ui.pal);
-            game.ui.centred(frame, kW / 2, 270, "Press N to get back up", d2::kWhite);
+            game.ui.centred(frame, kW / 2, 270, "Press ESC to continue", d2::kWhite);
         }
-        if (game.paused) game.ui.centred(frame, kW / 2, 40, "Paused", d2::kGold);
+        if (game.logOpen) game.drawLog(frame);
+        if (game.menuOpen) game.drawMenu(frame, mx, my);
         present();
         if (shots) {
             static Uint64 start = SDL_GetTicks64();
