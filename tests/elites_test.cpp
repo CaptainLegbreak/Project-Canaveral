@@ -101,6 +101,20 @@ int main() {
         for (const auto& e : s.log()) mutations += e.text.find("mutates!") != std::string::npos;
         CHECK(mutations == 1);
     }
+    // Resistances: enchanted elites resist their element, Shielded resists energy, and from level 20 an elite is
+    // immune to one kind of damage.
+    {
+        std::mt19937 r2(5);
+        Critter fe;
+        fe.level = 5;
+        makeElite(fe, EliteRank::Champion, {EliteMod::FireEnchanted, EliteMod::LightningEnchanted, EliteMod::Shielded}, r2);
+        CHECK(fe.resistance[size_t(DamageType::Fire)] >= 75 && fe.resistance[size_t(DamageType::Electrical)] >= 75);
+        CHECK(fe.resistance[size_t(DamageType::Laser)] >= 40 && fe.immunity == -1);
+        Critter hell;
+        hell.level = 22;
+        makeElite(hell, EliteRank::Champion, {}, r2);
+        CHECK(hell.immunity >= 0 && hell.resistance[size_t(hell.immunity)] == 100);
+    }
     // Drops: elites drop more and better.
     CHECK(eliteDrops(EliteRank::Normal).dropPercent < eliteDrops(EliteRank::Champion).dropPercent &&
           eliteDrops(EliteRank::Unique).dropPercent >= 200 && eliteDrops(EliteRank::Legendary).minimumQuality == int(Quality::Legendary));

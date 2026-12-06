@@ -384,7 +384,8 @@ void Skirmish::attack(int i, int t) {
         const int raw = rollRange(wl.lo[size_t(prop)], hi);
         int res = o.resistance[et] + o.mods.resistance[et];
         if (penetrate) res = res * (100 - std::min(100, penetrate)) / 100;
-        return std::max(0, raw - o.threshold[et]) * (100 - std::clamp(res, 0, 90)) / 100;
+        if (res >= 100) return 0;  // immune (a Diablo II monster's immunity)
+        return std::max(0, raw - o.threshold[et]) * (100 - std::clamp(res, -100, 90)) / 100;
     };
     dmg += energy(P::FireDamage, DamageType::Fire) + energy(P::ElectricalDamage, DamageType::Electrical) +
            energy(P::PlasmaDamage, DamageType::Plasma) + energy(P::LaserDamage, DamageType::Laser) +

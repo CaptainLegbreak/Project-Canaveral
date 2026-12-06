@@ -47,6 +47,10 @@ int damageFromRoll(const DamageInput& in, int raw) {
         resistance /= 5;
     }
     resistance = std::clamp(resistance, 0, 90);
+    // Diablo II's monsters (monsters.h, elites.h): 100% or more is immunity, and a weakness (below zero) adds damage,
+    // up to double.
+    if (in.resistance >= 100 && !in.bypassArmor) return 0;
+    if (in.resistance < 0) resistance = std::max(-100, in.resistance);
     const int divisor = std::max(1, in.ammoDivisor);
     // Raw damage and bonus, scaled by the ammunition and the critical; then the threshold soaks a flat amount, and
     // resistance takes its percentage of the rest.

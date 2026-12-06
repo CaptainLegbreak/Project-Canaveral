@@ -456,6 +456,7 @@ int main(int argc, char** argv) {
                     ++elitesMade;
                     std::printf("  %s %s:", eliteRankName(packRank), c.name.c_str());
                     for (EliteMod m : mods) std::printf(" %s;", eliteModName(m));
+                    if (c.immunity >= 0) std::printf(" immune to %s;", damageTypeName(DamageType(c.immunity)));
                     std::printf("\n");
                 }
                 std::printf("  %s (%s, %s, level %d %s, %d life%s)\n", c.name.c_str(), grp->name.c_str(),

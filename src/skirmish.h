@@ -60,6 +60,7 @@ struct Critter {
     float dotPerSecond = 0, dotSeconds = 0, slowSeconds = 0, fearSeconds = 0, regenCarry = 0, lastMoved = -100;
     // Poison, Diablo II's way: it doesn't stack; a stronger poison replaces a weaker one, an equal one runs longer.
     float poisonPerSecond = 0, poisonSeconds = 0;
+    int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
     // Elites (elites.h): champion, unique or legendary; a radiation aura's damage per second to foes within two hexes

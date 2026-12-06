@@ -19,6 +19,7 @@ const char* eliteModName(EliteMod m) {
         case EliteMod::Cursed: return "Cursed";
         case EliteMod::Vampiric: return "Vampiric";
         case EliteMod::Berserk: return "Berserk";
+        case EliteMod::Shielded: return "Shielded";
         case EliteMod::Count: break;
     }
     return "";
@@ -69,8 +70,16 @@ void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, st
             case EliteMod::FireEnchanted:
                 c.weapon.loot.add(P::FireDamage, 2 + lvl / 2, 6 + lvl);
                 c.deathBurst = 10 + 2 * lvl;
+                c.resistance[size_t(DamageType::Fire)] = std::max(c.resistance[size_t(DamageType::Fire)], 75);
                 break;
-            case EliteMod::LightningEnchanted: c.weapon.loot.add(P::ElectricalDamage, 1, 8 + 2 * lvl); break;
+            case EliteMod::LightningEnchanted:
+                c.weapon.loot.add(P::ElectricalDamage, 1, 8 + 2 * lvl);
+                c.resistance[size_t(DamageType::Electrical)] = std::max(c.resistance[size_t(DamageType::Electrical)], 75);
+                break;
+            case EliteMod::Shielded:
+                for (DamageType t : {DamageType::Laser, DamageType::Fire, DamageType::Plasma, DamageType::Electrical})
+                    c.resistance[size_t(t)] = std::min(95, c.resistance[size_t(t)] + 40);
+                break;
             case EliteMod::MultipleShots: c.weapon.loot.add(P::TwoShot, 75, 75); break;
             case EliteMod::Glowing: c.auraPerSecond = 2.0f + lvl / 4.0f; break;
             case EliteMod::Cursed: c.weapon.loot.add(P::Slow, 50, 50); break;
@@ -82,6 +91,14 @@ void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, st
                 break;
             case EliteMod::Count: break;
         }
+    // Hell's immunities: from level 20 an elite can't be hurt by one kind of damage.
+    if (lvl >= 20) {
+        static const DamageType kImmune[] = {DamageType::Normal, DamageType::Laser, DamageType::Fire, DamageType::Plasma,
+                                             DamageType::Electrical};
+        const DamageType t = kImmune[std::uniform_int_distribution<int>(0, 4)(rng)];
+        c.resistance[size_t(t)] = 100;
+        c.immunity = int(t);
+    }
     if (rank == EliteRank::Unique) c.name = uniqueMonsterName(c, rng);
     else if (rank == EliteRank::Legendary) c.name = "Legendary " + c.name;
 }

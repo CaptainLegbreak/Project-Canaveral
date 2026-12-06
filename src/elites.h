@@ -8,7 +8,10 @@
 //   (adds fire and bursts into flame when it dies), Lightning Enchanted (adds electrical damage), Multiple Shots
 //   (a second shot at three quarters), Glowing (a radiation aura that hurts whoever stands close: Fallout's glowing
 //   ones), Cursed (the hit target's attacks slow), Vampiric (steals life), Berserk (never runs, more damage as it
-//   bleeds).
+//   bleeds), Shielded (Diablo II's Magic Resistant: energy weapons, fire and electricity do less).
+// Resistances as Diablo II's: Fire Enchanted and Lightning Enchanted resist their own element, and from monster level
+// 20 (Diablo II's Hell) every elite is immune to one kind of damage (100% resistance: none gets through) unless a
+// weapon's Penetrating breaks it below 100.
 #pragma once
 
 #include <random>
@@ -21,7 +24,7 @@ namespace canaveral {
 
 enum class EliteRank { Normal, Champion, Unique, Legendary };
 enum class EliteMod { ExtraStrong, ExtraFast, StoneSkin, FireEnchanted, LightningEnchanted, MultipleShots, Glowing,
-                      Cursed, Vampiric, Berserk, Count };
+                      Cursed, Vampiric, Berserk, Shielded, Count };
 const char* eliteModName(EliteMod m);
 const char* eliteRankName(EliteRank r);
 

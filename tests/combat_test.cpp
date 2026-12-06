@@ -70,7 +70,7 @@ int main() {
     d.resistance = 50;
     d.bypassArmor = true;                // threshold 2, resistance 10
     CHECK(damageFromRoll(d, 12) == 9);
-    d.resistance = 500;                  // resistance caps at 90
+    d.resistance = 95;                   // resistance caps at 90 (100 and over is a monster's immunity, below)
     d.bypassArmor = false;
     CHECK(damageFromRoll(d, 110) == 10);
 
@@ -93,6 +93,18 @@ int main() {
     }
     CHECK(lo == 5 && hi == 12);
     CHECK(hits > 5800 && hits < 6200);
+
+    // Diablo II's monsters: 100% resistance is immunity; a weakness adds damage (up to double).
+    {
+        DamageInput d;
+        d.resistance = 100;
+        CHECK(damageFromRoll(d, 20) == 0);
+        d.resistance = -50;
+        const int weak = damageFromRoll(d, 20);
+        d.resistance = 0;
+        const int plain = damageFromRoll(d, 20);
+        CHECK(weak > plain && weak <= plain * 2);
+    }
 
     if (failures) return 1;
     std::printf("combat: ok\n");
