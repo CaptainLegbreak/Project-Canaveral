@@ -3,7 +3,8 @@
 // Diablo II skill level. Action Points are mana: each ability costs AP, which refills over time (Agility raises the
 // most, Intelligence the refill). Perks stay passives and synergies.
 //
-// The framework and the Guns, Melee and Unarmed lines are here; the others follow (CANAVERAL_SKILLS.md's order).
+// The framework and the six fighting lines (Guns, Heavy Weapons, Energy Weapons, Demolitions, Melee, Unarmed) are
+// here; the other six follow (CANAVERAL_SKILLS.md's order of work).
 #pragma once
 
 #include <string>
@@ -30,6 +31,12 @@ enum class AbilityId {
     PowerSwing, Cleave, Charge, Whirlwind, Rend, Execute,
     // Unarmed
     Haymaker, Combo, ParalyzingPalm, IronFist, Counter, GroundPound,
+    // Energy Weapons
+    Overcharge, BeamSweep, Arc, EmpPulse, PlasmaSplash, StaticField,
+    // Heavy Weapons
+    SpinUp, SuppressingFire, FlameWall, RocketVolley, Brace, MiniNuke,
+    // Demolitions
+    FragToss, Molotov, ClusterBomb, MineField, PlasmaMine, KnifeFan, RemoteDetonation,
     Count
 };
 

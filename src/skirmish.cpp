@@ -288,6 +288,7 @@ int Skirmish::mitigate(int victim, int attacker, int dmg) {
     pct += int(gs[P::Bolstering] * (1.0f - life)) + int(gs[P::Vanguards] * life);
     if (life <= 0.2f) pct += gs[P::Martyrs];
     if (light_ && light_->at(v.tile) < kLightMax / 2) pct += gs[P::NocturnalArmor];
+    if (v.braced) pct += 30;  // Brace (Heavy Weapons)
     dmg = dmg * (100 - std::clamp(pct, 0, 75)) / 100;
     return std::max(dmg > 0 ? 1 : 0, dmg - gs[P::DamageReduced]);
 }
@@ -350,6 +351,51 @@ AbilityId Skirmish::chooseAbility(int i) const {
         if (has(AbilityId::Haymaker)) return AbilityId::Haymaker;
         return AbilityId::Count;
     }
+    // Foes bunched round the target (for blasts), and whether a mine of ours waits near a foe.
+    int bunched = 0;
+    for (size_t k = 0; k < critters_.size(); ++k) {
+        const Critter& o = critters_[k];
+        if (int(k) != me.target && o.fighting() && factions_.hostile(me.faction, o.faction) &&
+            g.distance(g.posOf(t.tile), g.posOf(o.tile)) <= 1)
+            ++bunched;
+    }
+    bool mineReady = false;
+    for (const Mine& m : mines_)
+        if (m.owner == i)
+            for (const Critter& o : critters_)
+                mineReady |= o.fighting() && factions_.hostile(me.faction, o.faction) &&
+                             g.distance(g.posOf(o.tile), g.posOf(m.tile)) <= 2;
+    // Demolitions, whatever is in hand: when it pays.
+    if (mineReady && has(AbilityId::RemoteDetonation)) return AbilityId::RemoteDetonation;
+    if (bunched >= 2 && has(AbilityId::ClusterBomb)) return AbilityId::ClusterBomb;
+    if (inReach >= 3 && dist <= 4 && has(AbilityId::KnifeFan)) return AbilityId::KnifeFan;
+    if (bunched >= 1 && t.dotSeconds <= 0 && has(AbilityId::Molotov)) return AbilityId::Molotov;
+    if (bunched >= 1 && has(AbilityId::FragToss) && me.weapon.skill == Skill::Throwing) return AbilityId::FragToss;
+    if (dist >= 4 && dist <= 8 && t.weapon.range <= 1 && has(AbilityId::PlasmaMine)) return AbilityId::PlasmaMine;
+    if (dist >= 4 && dist <= 8 && t.weapon.range <= 1 && has(AbilityId::MineField)) return AbilityId::MineField;
+    if (me.weapon.ranged && me.weapon.skill == Skill::EnergyWeapons) {
+        int robots = 0, near4 = 0;
+        for (size_t k = 0; k < critters_.size(); ++k) {
+            const Critter& o = critters_[k];
+            if (int(k) == i || !o.fighting() || !factions_.hostile(me.faction, o.faction)) continue;
+            robots += o.kind == CreatureKind::Robot && g.distance(g.posOf(t.tile), g.posOf(o.tile)) <= 3;
+            near4 += g.distance(g.posOf(me.tile), g.posOf(o.tile)) <= 4;
+        }
+        if (near4 >= 3 && has(AbilityId::StaticField)) return AbilityId::StaticField;
+        if (robots >= 1 && has(AbilityId::EmpPulse)) return AbilityId::EmpPulse;
+        if (bunched >= 1 && has(AbilityId::PlasmaSplash)) return AbilityId::PlasmaSplash;
+        if (nearTarget >= 1 && has(AbilityId::Arc)) return AbilityId::Arc;
+        if (nearTarget >= 1 && has(AbilityId::BeamSweep)) return AbilityId::BeamSweep;
+        if (has(AbilityId::Overcharge)) return AbilityId::Overcharge;
+        return AbilityId::Count;
+    }
+    if (me.weapon.skill == Skill::BigGuns) {
+        if (bunched + nearTarget >= 4 && has(AbilityId::MiniNuke)) return AbilityId::MiniNuke;
+        if (nearTarget >= 2 && has(AbilityId::RocketVolley)) return AbilityId::RocketVolley;
+        if (inReach >= 3 && has(AbilityId::SuppressingFire)) return AbilityId::SuppressingFire;
+        if (bunched >= 1 && has(AbilityId::FlameWall)) return AbilityId::FlameWall;
+        return AbilityId::Count;
+    }
     if (inReach >= 3 && has(AbilityId::FanTheHammer)) return AbilityId::FanTheHammer;
     if (nearTarget >= 1 && has(AbilityId::Ricochet)) return AbilityId::Ricochet;
     if (nearTarget >= 1 && has(AbilityId::PenetratingRound)) return AbilityId::PenetratingRound;
@@ -370,6 +416,8 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
     if (a.line == SkillLine::Guns && (me.weapon.skill != Skill::SmallGuns || !me.weapon.ranged)) return false;
     if (a.line == SkillLine::Melee && (me.weapon.skill != Skill::Melee || me.weapon.ranged)) return false;
     if (a.line == SkillLine::Unarmed && (me.weapon.skill != Skill::Unarmed || me.weapon.ranged)) return false;
+    if (a.line == SkillLine::EnergyWeapons && (me.weapon.skill != Skill::EnergyWeapons || !me.weapon.ranged)) return false;
+    if (a.line == SkillLine::HeavyWeapons && me.weapon.skill != Skill::BigGuns) return false;
     HexGrid g;
     const int bonus = abilityBonusPercent(a, me.linePercent[size_t(a.line)]);
     auto shoot = [&](int t, int damagePercent, int arPercent, int timePercent) {
@@ -524,6 +572,168 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
             });
             break;
         }
+        case AbilityId::Overcharge:
+            strikeWith(target, 200, 0, 120, [](LootStats& l) { l.add(Property::Incendiary, 12, 12); });
+            break;
+        case AbilityId::BeamSweep: {
+            shoot(target, 100, 0, 100);
+            const HexDir d = g.direction(g.posOf(me.tile), g.posOf(tt));
+            HexPos p = g.posOf(tt);
+            for (int k = 0; k < std::max(0, me.weapon.range - g.distance(g.posOf(me.tile), p)); ++k) {
+                p = g.neighbor(p, d);
+                if (!g.contains(p)) break;
+                for (int o : hostileFoes([&](int, const Critter& c) { return c.tile == g.tileOf(p); })) shoot(o, 100, 0, 0);
+            }
+            break;
+        }
+        case AbilityId::Arc: {
+            const int lvl = std::max(1, me.level);
+            auto zap = [&](LootStats& l) { l.add(Property::ElectricalDamage, 1, 6 + 2 * lvl); };
+            strikeWith(target, 100, 0, 100, zap);
+            int from = tt;
+            std::vector<int> hit{target};
+            for (int hop = 0; hop < 3; ++hop) {
+                int best = -1, bestD = 5;
+                for (int o : hostileFoes([&](int k, const Critter&) { return std::find(hit.begin(), hit.end(), k) == hit.end(); })) {
+                    const int dd = g.distance(g.posOf(from), g.posOf(critters_[size_t(o)].tile));
+                    if (dd < bestD) bestD = dd, best = o;
+                }
+                if (best < 0) break;
+                strikeWith(best, 70, 0, 0, zap);
+                hit.push_back(best);
+                from = critters_[size_t(best)].tile;
+            }
+            break;
+        }
+        case AbilityId::EmpPulse: {
+            const int lvl = std::max(1, me.level);
+            LootStats emp;
+            emp.add(Property::EmpDamage, 10 + 2 * lvl, 25 + 4 * lvl);
+            Weapon pulse = me.weapon;
+            pulse.minDamage = pulse.maxDamage = 0;
+            blast(i, tt, 3, pulse, 100, emp);
+            for (int o : hostileFoes([&](int, const Critter& c) {
+                     return c.kind == CreatureKind::Robot && g.distance(g.posOf(c.tile), g.posOf(tt)) <= 3;
+                 }))
+                critters_[size_t(o)].stagger = std::max(critters_[size_t(o)].stagger, 2.0f);
+            me.cooldown = me.weapon.secondsPerAttack;
+            break;
+        }
+        case AbilityId::PlasmaSplash: {
+            const int lvl = std::max(1, me.level);
+            LootStats pl;
+            pl.add(Property::PlasmaDamage, 5 + lvl, 15 + 3 * lvl);
+            blast(i, tt, 1, me.weapon, 80, pl);
+            me.cooldown = me.weapon.secondsPerAttack;
+            break;
+        }
+        case AbilityId::StaticField:
+            for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 4; })) {
+                Critter& c = critters_[size_t(o)];
+                const int cut = std::max(1, c.hitPoints / (c.elite >= 2 ? 8 : 4));  // bosses lose less
+                say("  static field: " + c.name + " loses " + std::to_string(cut));
+                hurt(o, i, cut);
+            }
+            me.cooldown = me.weapon.secondsPerAttack;
+            break;
+        case AbilityId::SpinUp: me.spinUp = !me.spinUp; me.ap += float(a.apCost); break;
+        case AbilityId::Brace: me.braced = !me.braced; me.ap += float(a.apCost); break;
+        case AbilityId::SuppressingFire:
+            for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= me.weapon.range; })) {
+                shoot(o, 50, 0, 0);
+                Critter& c = critters_[size_t(o)];
+                c.slowSeconds = std::max(c.slowSeconds, 3.0f);
+                if (!c.character) c.fearSeconds = std::max(c.fearSeconds, 2.0f);
+            }
+            me.cooldown = me.weapon.secondsPerAttack * 1.5f;
+            break;
+        case AbilityId::FlameWall: {
+            LootStats fire;
+            fire.add(Property::FireDamage, 5, 15);
+            fire.add(Property::Incendiary, 15, 15);
+            blast(i, tt, 1, me.weapon, 60, fire);
+            me.cooldown = me.weapon.secondsPerAttack;
+            break;
+        }
+        case AbilityId::RocketVolley: {
+            Weapon rocket{"Rocket", 25, 45, 20, true, 1.0f, Skill::BigGuns, DamageType::Explosion};
+            std::vector<int> aims{target};
+            std::vector<int> others = hostileFoes([&](int k, const Critter&) { return k != target; });
+            std::sort(others.begin(), others.end(), [&](int x, int y) {
+                return g.distance(g.posOf(tt), g.posOf(critters_[size_t(x)].tile)) < g.distance(g.posOf(tt), g.posOf(critters_[size_t(y)].tile));
+            });
+            for (size_t k = 0; k < others.size() && aims.size() < 3; ++k) aims.push_back(others[k]);
+            for (int aim : aims) blast(i, critters_[size_t(aim)].tile, 1, rocket, 100, LootStats{});
+            me.cooldown = me.weapon.secondsPerAttack * 1.5f;
+            break;
+        }
+        case AbilityId::MiniNuke: {
+            Weapon nuke{"Mini-Nuke", 40, 80, 20, true, 1.0f, Skill::BigGuns, DamageType::Explosion};
+            LootStats rad;
+            rad.add(Property::Irradiated, 20, 20);
+            blast(i, tt, 3, nuke, 300, rad);
+            me.cooldown = 3.0f;
+            break;
+        }
+        case AbilityId::FragToss:
+            blast(i, tt, 1, me.grenade, 120, LootStats{});
+            me.cooldown = 1.0f;
+            break;
+        case AbilityId::Molotov: {
+            Weapon fire{"Molotov", 8, 16, 12, true, 1.0f, Skill::Throwing, DamageType::Fire};
+            LootStats burn;
+            burn.add(Property::Incendiary, 15, 15);
+            blast(i, tt, 1, fire, 100, burn);
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::ClusterBomb:
+            for (int k = 0; k < 5; ++k) {
+                int at = tt;
+                if (k > 0) {
+                    const HexPos p = g.neighbor(g.posOf(tt), static_cast<HexDir>((k * 2) % kHexDirCount));
+                    if (g.contains(p)) at = g.tileOf(p);
+                }
+                blast(i, at, 1, me.grenade, 60, LootStats{});
+            }
+            me.cooldown = 1.2f;
+            break;
+        case AbilityId::MineField:
+        case AbilityId::PlasmaMine: {
+            // On the way from the target to us: one hex in front of the target, then either side of it.
+            const HexDir d = g.direction(g.posOf(tt), g.posOf(me.tile));
+            const HexPos front = g.neighbor(g.posOf(tt), d);
+            const int n = id == AbilityId::MineField ? 3 : 1;
+            for (int k = 0; k < n; ++k) {
+                HexPos p = front;
+                if (k == 1) p = g.neighbor(front, static_cast<HexDir>((int(d) + 1) % kHexDirCount));
+                if (k == 2) p = g.neighbor(front, static_cast<HexDir>((int(d) + 5) % kHexDirCount));
+                if (g.contains(p) && !(level_.block[size_t(g.tileOf(p))] & kBlockMove))
+                    mines_.push_back({g.tileOf(p), i, id == AbilityId::PlasmaMine});
+            }
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::KnifeFan: {
+            Weapon knife{"Throwing Knife", 3, 10, 4, true, 1.0f, Skill::Throwing, DamageType::Normal};
+            for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 4; }))
+                blast(i, critters_[size_t(o)].tile, 0, knife, 100, LootStats{});
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::RemoteDetonation: {
+            std::vector<Mine> mine;
+            for (size_t k = 0; k < mines_.size();)
+                if (mines_[k].owner == i) mine.push_back(mines_[k]), mines_.erase(mines_.begin() + long(k));
+                else ++k;
+            for (const Mine& m : mine) {
+                LootStats extra;
+                if (m.plasma) extra.add(Property::PlasmaDamage, 10, 25), extra.add(Property::Slow, 100, 100);
+                blast(i, m.tile, 1, me.grenade, 180, extra);
+            }
+            me.cooldown = 0.5f;
+            break;
+        }
         case AbilityId::GroundPound:
             for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
                 strikeWith(o, 100, 0, o == target ? 130 : 0, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
@@ -531,6 +741,33 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
         default: break;
     }
     return true;
+}
+
+void Skirmish::blast(int i, int tile, int radius, const Weapon& w, int damagePercent, const LootStats& extra) {
+    HexGrid g;
+    std::vector<int> hit;
+    for (size_t k = 0; k < critters_.size(); ++k) {
+        const Critter& o = critters_[k];
+        if (int(k) != i && o.fighting() && factions_.hostile(critters_[size_t(i)].faction, o.faction) &&
+            g.distance(g.posOf(o.tile), g.posOf(tile)) <= radius)
+            hit.push_back(int(k));
+    }
+    Critter& me = critters_[size_t(i)];
+    const Weapon held = me.weapon;
+    const float cd = me.cooldown;
+    me.weapon = w;
+    me.weapon.range = 99;
+    me.weapon.ranged = true;
+    for (Property p = Property(0); p < Property::Count; p = Property(int(p) + 1))
+        if (extra.has(p)) me.weapon.loot.add(p, extra.lo[size_t(p)] ? extra.lo[size_t(p)] : extra[p],
+                                             extra.hi[size_t(p)] ? extra.hi[size_t(p)] : extra[p]);
+    const int ar = abilityAr_, dm = abilityDamage_, tm = abilityTime_;
+    abilityAr_ = 50, abilityDamage_ = damagePercent, abilityTime_ = 0;
+    for (int k : hit)
+        if (critters_[size_t(k)].fighting()) attack(i, k);
+    abilityAr_ = ar, abilityDamage_ = dm, abilityTime_ = tm;
+    critters_[size_t(i)].weapon = held;
+    critters_[size_t(i)].cooldown = cd;
 }
 
 void Skirmish::attack(int i, int t) {
@@ -560,6 +797,7 @@ void Skirmish::attack(int i, int t) {
     if (me.gear[P::AttackSpeed]) me.cooldown /= std::max(0.25f, 1.0f + me.gear[P::AttackSpeed] / 100.0f);
     if (me.slowSeconds > 0) me.cooldown *= 1.5f;
     me.cooldown = me.cooldown * abilityTime_ / 100.0f;
+    if (me.spinUp && me.weapon.skill == Skill::BigGuns) me.cooldown *= 0.7f;
     const bool monster = balance().rules == Rules::Diablo2 && !me.character;
     if (monster) me.cooldown *= balance().monsterAttackPercent / 100.0f;
     // Diablo II's to-hit (balance.h), or Fallout 2's.
@@ -664,7 +902,7 @@ void Skirmish::attack(int i, int t) {
             o.stagger = std::max(o.stagger, tuning_.staggerSeconds);
             animate(o, 14);
         }
-        if (wl[P::Knockback] && rollPercent(wl[P::Knockback], rng_)) {
+        if (wl[P::Knockback] && !o.braced && rollPercent(wl[P::Knockback], rng_)) {
             const HexDir away = g.direction(g.posOf(me.tile), g.posOf(o.tile));
             const HexPos p = g.neighbor(g.posOf(o.tile), away);
             if (g.contains(p) && !(level_.block[size_t(g.tileOf(p))] & kBlockMove) && !occupied(g.tileOf(p), t)) {
@@ -739,6 +977,10 @@ void Skirmish::execute(int i, const AiDecision& d) {
                     const bool hasCounter = std::find(me.abilities.begin(), me.abilities.end(), AbilityId::Counter) !=
                                             me.abilities.end();
                     if (hasCounter && !me.counter && me.ap > me.maxAp * 0.6f) useAbility(i, AbilityId::Counter, me.target);
+                    auto hasA = [&](AbilityId a) { return std::find(me.abilities.begin(), me.abilities.end(), a) != me.abilities.end(); };
+                    if (hasA(AbilityId::SpinUp) && !me.spinUp && me.ap > me.maxAp * 0.6f) useAbility(i, AbilityId::SpinUp, me.target);
+                    if (hasA(AbilityId::Brace) && !me.braced && me.hitPoints * 2 < me.maxHitPoints && me.ap > 6)
+                        useAbility(i, AbilityId::Brace, me.target);
                     const AbilityId use = chooseAbility(i);
                     if (use == AbilityId::Count || !useAbility(i, use, me.target)) attack(i, me.target);
                 }
@@ -942,6 +1184,25 @@ std::vector<GroundItem> Skirmish::pickUp(int i) {
 }
 
 void Skirmish::step() {
+    // Mines: a foe of the layer's stepping next to one sets it off.
+    for (size_t m = 0; m < mines_.size();) {
+        HexGrid g;
+        const Mine mine = mines_[m];
+        bool off = false;
+        for (const Critter& c : critters_)
+            if (c.fighting() && mine.owner >= 0 && factions_.hostile(critters_[size_t(mine.owner)].faction, c.faction) &&
+                g.distance(g.posOf(c.tile), g.posOf(mine.tile)) <= 1)
+                off = true;
+        if (!off || !critters_[size_t(mine.owner)].alive()) {
+            ++m;
+            continue;
+        }
+        mines_.erase(mines_.begin() + long(m));
+        say("  a mine goes off");
+        LootStats extra;
+        if (mine.plasma) extra.add(Property::PlasmaDamage, 10, 25), extra.add(Property::Slow, 100, 100);
+        blast(mine.owner, mine.tile, 1, critters_[size_t(mine.owner)].grenade, 120, extra);
+    }
     for (size_t i = 0; i < critters_.size(); ++i) {
         Critter& c = critters_[i];
         // Gear's running effects: bleeding and burning, regeneration, slows and fear wearing off.
@@ -955,7 +1216,9 @@ void Skirmish::step() {
                 c.ap = std::min(float(c.maxAp), c.ap + apPerSecond(c.special) * kTick);
                 if (c.deadEye) c.ap -= float(ability(AbilityId::DeadEye).apCost) * kTick;
                 if (c.counter) c.ap -= float(ability(AbilityId::Counter).apCost) * kTick;
-                if (c.ap <= 0) c.ap = 0, c.deadEye = c.counter = false;
+                if (c.spinUp) c.ap -= float(ability(AbilityId::SpinUp).apCost) * kTick;
+                if (c.braced) c.ap -= float(ability(AbilityId::Brace).apCost) * kTick;
+                if (c.ap <= 0) c.ap = 0, c.deadEye = c.counter = c.spinUp = c.braced = false;
             }
             if (c.poisonSeconds > 0) {
                 c.poisonSeconds -= kTick;

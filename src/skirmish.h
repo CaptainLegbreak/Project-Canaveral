@@ -68,6 +68,7 @@ struct Critter {
     std::array<int, int(SkillLine::Count)> linePercent{};
     bool deadEye = false;  // the Dead Eye toggle is on
     bool counter = false;  // the Counter toggle is on
+    bool spinUp = false, braced = false;  // Heavy Weapons' toggles
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
@@ -184,6 +185,14 @@ private:
     // What the ability in hand adds to the next attack() (percent of attack rating, of damage, of attack time).
     int abilityAr_ = 0, abilityDamage_ = 100, abilityTime_ = 100;
     bool countering_ = false;  // a Counter's blow in progress (no counter to a counter)
+    // Demolitions' mines lying on the map: they burst when a foe of their owner's steps next to them.
+    struct Mine {
+        int tile, owner;
+        bool plasma;
+    };
+    std::vector<Mine> mines_;
+    // A thrown or launched blast: `w` at every foe of `i`'s within `radius` of `tile` (the user's own side spared).
+    void blast(int i, int tile, int radius, const Weapon& w, int damagePercent, const LootStats& extra);
     void perceive(int i);
     void act(int i);
     void execute(int i, const AiDecision& d);

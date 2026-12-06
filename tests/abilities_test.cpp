@@ -221,6 +221,99 @@ int main() {
         s.run(6.0f);
         CHECK(logHas(s, "counters"));
     }
+    // Energy, Heavy Weapons and Demolitions.
+    auto specialist = [&](int tile, Skill skill, SkillLine line, Weapon w) {
+        Critter c = gunman(tile, 200, false);
+        c.weapon = w;
+        std::array<int, kSkillCount> sk{};
+        sk[size_t(skill)] = 200;
+        c.abilities = abilitiesFor(sk);
+        c.linePercent[size_t(line)] = 200;
+        c.training[size_t(skill)] = 200;
+        return c;
+    };
+    auto crowd = [&](Skirmish& s, Factions& f, int n, int hp) {
+        for (int k = 0; k < n; ++k) {
+            Critter d = dummy("Raider " + std::to_string(k), at(103, 98 + k));
+            d.faction = f.find("Raiders");
+            d.maxHitPoints = d.hitPoints = hp;
+            d.armorClass = 0;
+            s.add(d);
+        }
+    };
+    auto hurtCount = [&](const Skirmish& s, int hp) {
+        int n = 0;
+        for (size_t k = 1; k < s.critters().size(); ++k) n += s.critters()[k].hitPoints < hp;
+        return n;
+    };
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 15);
+        Critter me = specialist(at(100, 100), Skill::EnergyWeapons, SkillLine::EnergyWeapons,
+                                {"Laser Rifle", 9, 19, 14, true, 1.0f, Skill::EnergyWeapons, DamageType::Laser});
+        me.faction = f.find("Player");
+        s.add(me);
+        crowd(s, f, 4, 400);
+        // Static Field takes a quarter of each nearby foe's life.
+        CHECK(s.useAbility(0, AbilityId::StaticField, 1) && logHas(s, "static field"));
+        CHECK(s.critters()[1].hitPoints == 300 && hurtCount(s, 400) == 4);
+        bool chained = false;
+        for (int k = 0; k < 6 && !chained; ++k) {
+            s.critter(0).ap = 50;
+            const auto before = s.critters();
+            s.useAbility(0, AbilityId::Arc, 1);
+            int hit = 0;
+            for (size_t j = 2; j <= 4; ++j) hit += s.critters()[j].hitPoints < before[j].hitPoints;
+            chained = hit >= 2;
+        }
+        CHECK(chained);
+        // Not with a gun.
+        s.critter(0).weapon = {"Pistol", 5, 10, 8, true, 1.0f, Skill::SmallGuns};
+        CHECK(!s.useAbility(0, AbilityId::Overcharge, 1));
+    }
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 17);
+        Critter me = specialist(at(100, 100), Skill::BigGuns, SkillLine::HeavyWeapons,
+                                {"Minigun", 7, 11, 12, true, 1.2f, Skill::BigGuns});
+        me.faction = f.find("Player");
+        s.add(me);
+        crowd(s, f, 4, 400);
+        CHECK(s.useAbility(0, AbilityId::Brace, 1) && s.critters()[0].braced);
+        CHECK(s.useAbility(0, AbilityId::SpinUp, 1) && s.critters()[0].spinUp);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::SuppressingFire, 1));
+        CHECK(s.critters()[2].slowSeconds > 0 && s.critters()[3].fearSeconds > 0);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::MiniNuke, 1) && hurtCount(s, 400) == 4);
+        // Toggles drain AP until they drop.
+        s.critter(0).ap = 3;
+        s.critter(0).target = -1;
+        for (auto& c : s.critters()) (void)c;
+        s.run(3.0f);
+        CHECK(!s.critters()[0].spinUp || s.critters()[0].ap > 0);
+    }
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 19);
+        Critter me = specialist(at(100, 100), Skill::Traps, SkillLine::Demolitions,
+                                {"Knife", 1, 6, 1, false, 1.0f, Skill::Melee});
+        me.faction = f.find("Player");
+        s.add(me);
+        crowd(s, f, 4, 400);
+        CHECK(s.useAbility(0, AbilityId::ClusterBomb, 2) && hurtCount(s, 400) >= 2);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::KnifeFan, 1));
+        // Mines go down in front of the target; Remote Detonation sets them off.
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::MineField, 1));
+        const auto before = s.critters();
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::RemoteDetonation, 1));
+        int hit = 0;
+        for (size_t j = 1; j < before.size(); ++j) hit += s.critters()[j].hitPoints < before[j].hitPoints;
+        CHECK(hit >= 1);
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;
