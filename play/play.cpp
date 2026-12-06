@@ -478,6 +478,7 @@ struct Game {
         enc = std::move(e);
         logSeen = 0;
         say("Encounter: " + enc->title + ". " + std::to_string(foes) + " hostile.");
+        startMusic(mapName);
     }
 
     // Picks up what lies next to the hero: caps and stimpaks counted, equipment into the pack.
@@ -655,12 +656,19 @@ struct Game {
     SDL_AudioDeviceID audio = 0;
     struct Voice { std::shared_ptr<Pcm> pcm; size_t pos; int volume; };  // volume out of 256
     std::vector<Voice> voices;
+    std::shared_ptr<Pcm> music;  // the encounter's track from the install's sound\\music folder, looping
+    size_t musicPos = 0;
     std::map<std::string, std::shared_ptr<Pcm>> sounds;  // decoded, by name (null: not in the install)
     static void mix(void* user, Uint8* stream, int len) {
         Game* g = static_cast<Game*>(user);
         int16_t* out = reinterpret_cast<int16_t*>(stream);
         const int n = len / 2;
         std::vector<int> acc(size_t(n), 0);
+        if (g->music && !g->music->samples.empty())
+            for (int k = 0; k < n; ++k, ++g->musicPos) {
+                if (g->musicPos >= g->music->samples.size()) g->musicPos = 0;
+                acc[size_t(k)] += g->music->samples[g->musicPos] * 110 / 256;  // under the effects
+            }
         for (Voice& v : g->voices)
             for (int k = 0; k < n && v.pos < v.pcm->samples.size(); ++k, ++v.pos) acc[size_t(k)] += v.pcm->samples[v.pos] * v.volume / 256;
         g->voices.erase(std::remove_if(g->voices.begin(), g->voices.end(), [](const Voice& v) { return v.pos >= v.pcm->samples.size(); }),
@@ -704,6 +712,29 @@ struct Game {
                 SDL_UnlockAudioDevice(audio);
                 return;
             }
+    }
+    // Music, Fallout 2's tracks by the kind of map: desert, caves, mountains, cities, the coast (on disk, not in a DAT).
+    void startMusic(const std::string& mapName) {
+        if (!audio) return;
+        const char* track = "07desert";
+        if (mapName.compare(0, 4, "CAVE") == 0) track = "13carvrn";
+        else if (mapName.compare(0, 6, "MOUNTN") == 0) track = "16follow";
+        else if (mapName.compare(0, 4, "CITY") == 0) track = "21sf";
+        else if (mapName.compare(0, 5, "COAST") == 0 || mapName.compare(0, 5, "BEACH") == 0) track = "24redd";
+        std::shared_ptr<Pcm> p;
+        for (const char* folder : {"/sound/music/", "/SOUND/MUSIC/", "/data/sound/music/"}) {
+            std::ifstream f(dir + folder + track + ".acm", std::ios::binary);
+            if (!f) f.open(dir + folder + track + ".ACM", std::ios::binary);
+            if (!f) continue;
+            std::vector<uint8_t> b((std::istreambuf_iterator<char>(f)), {});
+            auto pcm = std::make_shared<Pcm>();
+            if (decodeAcm(b, pcm.get(), true)) p = pcm;
+            break;
+        }
+        SDL_LockAudioDevice(audio);
+        music = p;
+        musicPos = 0;
+        SDL_UnlockAudioDevice(audio);
     }
     // A critter's sound base: monsters by their art's name ("MAMRAT"), people by sex ("HMXXXX", "HFXXXX").
     std::string soundBase(const Critter& c) const {

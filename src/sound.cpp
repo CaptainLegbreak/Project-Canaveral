@@ -32,19 +32,24 @@ int memLength(void* arg) { return int(static_cast<Mem*>(arg)->data->size()); }
 int memClose(void*) { return 0; }
 }  // namespace
 
-bool decodeAcm(const std::vector<uint8_t>& data, Pcm* out) {
+bool decodeAcm(const std::vector<uint8_t>& data, Pcm* out, bool music) {
     Mem m{&data};
     acm_io_callbacks io{memRead, memSeek, memClose, memLength};
     ACMStream* acm = nullptr;
     // Fallout's ACM headers often claim two channels for mono sounds: force mono, as the game plays them.
-    if (acm_open_decoder(&acm, &m, io, 1) != 0 || !acm) return false;
+    if (acm_open_decoder(&acm, &m, io, music ? 2 : 1) != 0 || !acm) return false;
     out->rate = int(acm_rate(acm));
     out->channels = 1;
-    out->samples.assign(acm_pcm_total(acm), 0);
+    const int chans = int(acm_channels(acm));
+    out->samples.assign(size_t(acm_pcm_total(acm)) * size_t(std::max(1, chans)), 0);  // frames times channels
     const int got = acm_read_loop(acm, out->samples.data(), unsigned(out->samples.size() * 2), 0, 2, 1);
     acm_close(acm);
     if (got <= 0) return false;
     out->samples.resize(size_t(got) / 2);
+    if (chans == 2) {  // music: left and right averaged
+        for (size_t k = 0; k + 1 < out->samples.size(); k += 2) out->samples[k / 2] = int16_t((out->samples[k] + out->samples[k + 1]) / 2);
+        out->samples.resize(out->samples.size() / 2);
+    }
     return true;
 }
 

@@ -12,7 +12,9 @@ struct Pcm {
     int rate = 22050, channels = 1;
     std::vector<int16_t> samples;  // interleaved
 };
-bool decodeAcm(const std::vector<uint8_t>& data, Pcm* out);
+// Effects are mono (their headers often claim two channels); music is stereo and comes back mixed down to mono when
+// `mixDown` (the prototype's mixer is mono).
+bool decodeAcm(const std::vector<uint8_t>& data, Pcm* out, bool music = false);
 
 // A weapon's sound: kind 'A' attack, 'R' ready, 'O' out of ammunition, 'F' flying, 'H' hit; `code` the weapon's sound
 // code (protos.h), `attack` 1 or 2, `variant` 1 or 2 ("SOUND\SFX\WAA1XXX1.ACM").
