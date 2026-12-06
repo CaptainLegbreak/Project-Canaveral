@@ -36,6 +36,7 @@ struct WeaponProto {
     int caliber = 0;
     int ammoPid = -1;
     int ammoCapacity = 0;
+    char sound = 0;  // the weapon's sound code: its sounds are SOUND\SFX\W<kind><code>...
 };
 
 struct AmmoProto {

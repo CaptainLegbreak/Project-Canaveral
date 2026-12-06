@@ -76,6 +76,7 @@ bool parseItemProto(const std::vector<uint8_t>& data, ItemProto* out) {
             w.caliber = r.i32();
             w.ammoPid = r.i32();
             w.ammoCapacity = r.i32();
+            w.sound = char(r.u8());
             break;
         }
         case ItemKind::Ammo: {

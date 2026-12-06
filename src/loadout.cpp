@@ -33,6 +33,7 @@ Weapon weaponFrom(const ItemProto& w, const ItemProto* ammo) {
     out.damageType = p.damageType;
     out.minStrength = p.minStrength;
     out.animationCode = p.animation;
+    out.sound = p.sound;
     if (ammo && ammo->kind == ItemKind::Ammo) {
         out.ammoMultiplier = std::max(1, ammo->ammo.damageMultiplier);
         out.ammoDivisor = std::max(1, ammo->ammo.damageDivisor);

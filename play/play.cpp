@@ -33,6 +33,7 @@
 #include "treasure.h"
 #include "worldmap.h"
 #include "d2ui.h"
+#include "sound.h"
 
 using namespace canaveral;
 
@@ -449,7 +450,9 @@ struct Game {
                    objs.end());
         e->sceneBase = objs.size();
         e->title = t->name + ", " + mapName.substr(0, mapName.size() - 4) + ", area level " + std::to_string(e->areaLevel);
+        s.setOnAttack([this](const Critter& a, const Critter& t, bool hit) { attackSound(a, t, hit); });
         s.setOnDeath([this](Skirmish& sk, const Critter& dead, int killer) {
+            deathSound(dead);
             if (dead.character || killer < 0) return;
             if (killer == 0 || sk.critters()[size_t(killer)].character) ++kills;
             const int mf = magicFindFromLuck(sk.critters()[0].special[Stat::Luck]);
@@ -646,6 +649,85 @@ struct Game {
             if (c.immunity >= 0) sub += std::string(sub.empty() ? "" : ", ") + "Immune to " + damageTypeName(DamageType(c.immunity));
             if (!sub.empty()) ui.centred(frame, kW / 2, y + 22, sub, d2::kWhite, true);
         }
+    }
+
+    // ---- Sound: Fallout's own effects from the install (sound.h), mixed by SDL; quieter the farther from the hero.
+    SDL_AudioDeviceID audio = 0;
+    struct Voice { std::shared_ptr<Pcm> pcm; size_t pos; int volume; };  // volume out of 256
+    std::vector<Voice> voices;
+    std::map<std::string, std::shared_ptr<Pcm>> sounds;  // decoded, by name (null: not in the install)
+    static void mix(void* user, Uint8* stream, int len) {
+        Game* g = static_cast<Game*>(user);
+        int16_t* out = reinterpret_cast<int16_t*>(stream);
+        const int n = len / 2;
+        std::vector<int> acc(size_t(n), 0);
+        for (Voice& v : g->voices)
+            for (int k = 0; k < n && v.pos < v.pcm->samples.size(); ++k, ++v.pos) acc[size_t(k)] += v.pcm->samples[v.pos] * v.volume / 256;
+        g->voices.erase(std::remove_if(g->voices.begin(), g->voices.end(), [](const Voice& v) { return v.pos >= v.pcm->samples.size(); }),
+                        g->voices.end());
+        for (int k = 0; k < n; ++k) out[k] = int16_t(std::clamp(acc[size_t(k)] * 3 / 4, -32768, 32767));  // headroom for crowds
+    }
+    void openAudio() {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+        SDL_AudioSpec want{}, have{};
+        want.freq = 22050;  // Fallout's sounds' rate
+        want.format = AUDIO_S16SYS;
+        want.channels = 1;
+        want.samples = 512;
+        want.callback = &Game::mix;
+        want.userdata = this;
+        audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
+        if (audio) SDL_PauseAudioDevice(audio, 0);
+    }
+    std::shared_ptr<Pcm> sound(const std::string& name) {
+        auto it = sounds.find(name);
+        if (it != sounds.end()) return it->second;
+        std::vector<uint8_t> b;
+        std::shared_ptr<Pcm> p;
+        if (master->read(name, &b)) {
+            auto pcm = std::make_shared<Pcm>();
+            if (decodeAcm(b, pcm.get())) p = pcm;
+        }
+        sounds[name] = p;
+        return p;
+    }
+    // Plays the first of these that the install has, at the volume a sound at `tile` has for the hero.
+    void play(std::initializer_list<std::string> names, int tile) {
+        if (!audio || !enc) return;
+        HexGrid g;
+        const int d = g.distance(g.posOf(tile), g.posOf(enc->fight->critters()[0].tile));
+        const int volume = std::clamp(256 - d * 12, 40, 256);
+        for (const std::string& n : names)
+            if (auto p = sound(n)) {
+                SDL_LockAudioDevice(audio);
+                if (voices.size() < 16) voices.push_back({p, 0, volume});
+                SDL_UnlockAudioDevice(audio);
+                return;
+            }
+    }
+    // A critter's sound base: monsters by their art's name ("MAMRAT"), people by sex ("HMXXXX", "HFXXXX").
+    std::string soundBase(const Critter& c) const {
+        const int index = c.fid & 0xFFF;
+        if (c.fid < 0 || index >= int(critterNames.size())) return "";
+        const std::string& n = critterNames[size_t(index)];
+        if (n.empty()) return "";
+        if (n[0] == 'M') return n;
+        return std::string("H") + (n.size() > 1 && n[1] == 'F' ? "F" : "M") + "XXXX";
+    }
+    void attackSound(const Critter& a, const Critter& t, bool hit) {
+        const std::string sfx = "SOUND\\SFX\\";
+        if (a.weapon.sound) {
+            const int v = std::uniform_int_distribution<int>(1, 2)(rng);
+            play({weaponSoundName('A', a.weapon.sound, 1, v), weaponSoundName('A', a.weapon.sound, 1, 3 - v)}, a.tile);
+        } else if (const std::string b = soundBase(a); !b.empty()) {
+            play({sfx + b + "AQ.ACM", sfx + b + "AR.ACM"}, a.tile);  // a punch or a kick
+        }
+        if (hit)
+            if (const std::string b = soundBase(t); !b.empty()) play({sfx + b + "AO.ACM", sfx + b + "AP.ACM"}, t.tile);  // being hit
+    }
+    void deathSound(const Critter& c) {
+        if (const std::string b = soundBase(c); !b.empty())
+            play({"SOUND\\SFX\\" + b + "BA.ACM", "SOUND\\SFX\\" + b + "BB.ACM", "SOUND\\SFX\\" + b + "BD.ACM"}, c.tile);
     }
 
     // ---- Saving, Diablo II's way: the character is kept when the game is left (Save and Exit, or closing it) and
@@ -1293,6 +1375,7 @@ int main(int argc, char** argv) {
                                  "the Diablo II folder as its two arguments.", nullptr);
         return 1;
     }
+    if (!std::getenv("CANAVERAL_MUTE")) game.openAudio();
     SDL_Window* win = SDL_CreateWindow("Fallout Canaveral (prototype)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kW, kH,
                                        SDL_WINDOW_RESIZABLE);
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);

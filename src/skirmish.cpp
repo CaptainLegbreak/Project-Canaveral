@@ -1326,6 +1326,7 @@ void Skirmish::attack(int i, int t) {
     bark(me, &FalloutAiPacket::attack);
     if (!rollPercent(chance, rng_)) {
         say(me.name + " misses " + o.name + " (" + std::to_string(chance) + "%)");
+        if (onAttack_) onAttack_(me, o, false);
         bark(me, &FalloutAiPacket::miss);
         if (me.furiousTarget == t) me.furiousStacks = 0;
         return;
@@ -1350,6 +1351,7 @@ void Skirmish::attack(int i, int t) {
     if (me.adrenalineSeconds > 0) edPercent += 50;
     if (me.weakSeconds > 0) edPercent -= 30;
     if (const int r = auraOn(i, &Critter::rally)) edPercent += 20 + r / 10;  // Rally
+    if (onAttack_) onAttack_(me, o, true);
     DamageInput d;
     d.minDamage = me.weapon.minDamage * (100 + edPercent) / 100 + wl.lo[size_t(P::AddedDamage)];
     d.maxDamage = std::max(d.minDamage, me.weapon.maxDamage * (100 + edPercent) / 100 + wl.hi[size_t(P::AddedDamage)]);

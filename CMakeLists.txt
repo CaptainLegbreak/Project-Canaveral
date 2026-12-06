@@ -52,6 +52,9 @@ add_library(canaveral_core STATIC
     src/scriptworld.cpp
     src/mpq.cpp
     src/blast.c
+    src/sound.cpp
+    src/acm/decode.c
+    src/acm/util.c
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)

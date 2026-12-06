@@ -42,6 +42,7 @@ struct Weapon {
     int ammoMultiplier = 1, ammoDivisor = 1, ammoResistance = 0;  // from the loaded ammunition
     int minStrength = 0;
     int animationCode = 0;  // Fallout's weapon animation set (0 none, 1 knife, ... 5 pistol, 7 rifle)
+    char sound = 0;         // Fallout's weapon sound code (protos.h), 0 none
     LootStats loot;  // what a dropped weapon's affixes add (loot.h); all zero on a plain weapon
     std::string quality;              // "Magic", "Unique", ...: empty on a plain weapon
 };
@@ -184,6 +185,8 @@ public:
     // Called when a critter dies (after what it carried has fallen): the place for treasure drops (loot.h). It may
     // add to ground().
     void setOnDeath(std::function<void(Skirmish&, const Critter& dead, int killer)> f) { onDeath_ = std::move(f); }
+    // Called on every attack as it lands or misses (for sounds).
+    void setOnAttack(std::function<void(const Critter& attacker, const Critter& target, bool hit)> f) { onAttack_ = std::move(f); }
     int add(const Critter& c);
 
     // Advances one tick.
@@ -254,6 +257,7 @@ private:
     std::vector<SkirmishEvent> log_;
     std::vector<GroundItem> ground_;
     std::function<void(Skirmish&, const Critter&, int)> onDeath_;
+    std::function<void(const Critter&, const Critter&, bool)> onAttack_;
     std::mt19937 rng_;
     float time_ = 0;
     CombatTuning tuning_;
