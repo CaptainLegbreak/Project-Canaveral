@@ -96,4 +96,35 @@ inline void tacticsWorldToScreen(int x, int y, int z, int* sx, int* sy) {
     *sy = 3 * (x + z) - 7 * y;
 }
 
+// A Tactics map (a mission's .mis: "<world>", then gzip data holding its <mapManager>): the tiles it uses (by path
+// inside tiles_0.bos) and every placed tile with its box, moved so the map's corner is at 0, 0, 0 (adapted from
+// FreeFT's converter).
+struct TacticsBox {
+    int x = 0, y = 0, z = 0, ex = 0, ey = 0, ez = 0;  // min and max corners
+};
+struct TacticsMap {
+    std::vector<std::string> tiles;  // "tiles/....til"
+    struct Placed {
+        int tile = 0;
+        TacticsBox box;
+    };
+    std::vector<Placed> placed;
+    int sizeX = 0, sizeY = 0, sizeZ = 0;
+};
+bool parseTacticsMap(const std::vector<uint8_t>& data, TacticsMap* out, std::string* error = nullptr);
+
+// Which of two boxes is drawn first in Tactics' projection (FreeFT's rule): -2 or -1 when `a` goes first, 2 or 1 when
+// `b` does (2 for certain, 1 when only height decides), 0 when they can't be told apart.
+int tacticsDrawingOrder(const TacticsBox& a, const TacticsBox& b);
+
+// Draws a scene of boxed pictures into `out` (its left/top: the view's corner on screen) in Tactics' order: the screen is
+// cut into 128-pixel squares and each square's pictures are sorted by their boxes (FreeFT's scene renderer), so a
+// cycle can only spoil one square. Each picture's left/top are on screen.
+struct TacticsSceneItem {
+    TacticsBox box;
+    const RgbaImage* image = nullptr;
+    int x = 0, y = 0;  // where the picture's corner goes on screen
+};
+void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items);
+
 }  // namespace canaveral

@@ -4,6 +4,8 @@
 #include "tactics.h"
 
 #include <algorithm>
+#include <array>
+#include <climits>
 #include <cctype>
 #include <cstring>
 #include <zlib.h>
@@ -345,6 +347,220 @@ RgbaImage drawTacticsTile(const TacticsTile& t, int frame) {
     out.pixels.assign(size_t(out.width) * out.height, Rgba{});
     drawZar(out, f.image, t.palette);
     return out;
+}
+
+namespace {
+
+bool gunzip(const uint8_t* d, size_t n, std::vector<uint8_t>* out) {
+    z_stream zs{};
+    if (inflateInit2(&zs, 15 + 32) != Z_OK) return false;  // zlib or gzip header
+    zs.next_in = const_cast<Bytef*>(d);
+    zs.avail_in = uInt(n);
+    out->clear();
+    uint8_t buf[65536];
+    int rc = Z_OK;
+    while (rc == Z_OK) {
+        zs.next_out = buf;
+        zs.avail_out = sizeof buf;
+        rc = inflate(&zs, Z_NO_FLUSH);
+        out->insert(out->end(), buf, buf + (sizeof buf - zs.avail_out));
+    }
+    inflateEnd(&zs);
+    return rc == Z_STREAM_END || (rc == Z_BUF_ERROR && !out->empty());
+}
+
+}  // namespace
+
+bool parseTacticsMap(const std::vector<uint8_t>& data, TacticsMap* out, std::string* error) {
+    Reader h{data.data(), data.size()};
+    if (!h.signature("<world>\0", 8)) return fail(error, "missing <world>");
+    h.i16();
+    h.u8();
+    h.i32(), h.i32();
+    if (!h.ok) return fail(error, "short header");
+    std::vector<uint8_t> bytes;
+    if (!gunzip(data.data() + h.p, data.size() - h.p, &bytes)) return fail(error, "bad compressed data");
+    static const char kManager[] = "<mapManager>";  // with its zero, 13 bytes
+    size_t at = std::string::npos;
+    for (size_t i = 0; i + 13 <= bytes.size(); ++i)
+        if (std::memcmp(bytes.data() + i, kManager, 13) == 0) {
+            at = i;
+            break;
+        }
+    if (at == std::string::npos) return fail(error, "no <mapManager>");
+    Reader r{bytes.data(), bytes.size(), at + 13};
+    r.need(2 + 49 + 12);
+    r.p += r.ok ? 63 : 0;  // a header FreeFT doesn't use
+    int protoCount = r.i32();
+    r.i32();
+    --protoCount;
+    if (!r.ok || protoCount < 0 || protoCount > 100000) return fail(error, "bad tile count");
+    TacticsMap m;
+    for (int i = 0; i < protoCount && r.ok; ++i) {
+        const int len = r.i32();
+        if (len <= 0 || len > 1024) return fail(error, "bad tile name");
+        m.tiles.push_back(r.str(size_t(len)));
+        std::string& n = m.tiles.back();
+        while (!n.empty() && n.back() == '\0') n.pop_back();
+    }
+    struct Params {
+        int x, y, z;
+    };
+    std::vector<Params> params;
+    for (int i = 0; i < protoCount && r.ok; ++i) {
+        r.need(10);
+        r.p += r.ok ? 10 : 0;  // "<tile>", a zero, "10", a zero
+        Params p;
+        p.z = r.u8();
+        p.y = r.u8();
+        p.x = r.u8();
+        for (int k = 0; k < 5; ++k) r.i32();
+        params.push_back(p);
+    }
+    r.need(28);
+    r.p += r.ok ? 28 : 0;
+    const int regions = r.i32();
+    if (!r.ok || regions < 0 || regions > 100000) return fail(error, "bad region count");
+    int minX = INT32_MAX, minY = INT32_MAX, minZ = INT32_MAX, maxX = INT32_MIN, maxY = INT32_MIN, maxZ = INT32_MIN;
+    for (int g = 0; g < regions && r.ok; ++g) {
+        r.need(11);
+        r.p += r.ok ? 11 : 0;  // "<region>", a zero, "8", a zero
+        const int count = r.i32();
+        if (count < 0 || count > 1000000) return fail(error, "bad region size");
+        for (int e = 0; e < count && r.ok; ++e) {
+            const int tile = r.i16() - 1;
+            r.i16();
+            int mn[3], mx[3];
+            for (int& v : mn) v = r.i32();
+            for (int& v : mx) v = r.i32();
+            for (int k = 0; k < 7; ++k) r.i32();
+            if (tile < 0) continue;
+            if (tile >= int(params.size())) return fail(error, "tile out of range");
+            // Tactics' axes to FreeFT's: x and z swap and turn round.
+            int px = mn[2], py = mn[1], pz = mn[0];
+            const int sx = mx[2] - mn[2], sz = mx[0] - mn[0];
+            px = -px - sx;
+            pz = -pz - sz;
+            TacticsMap::Placed pl;
+            pl.tile = tile;
+            pl.box = {px, py, pz, px + params[size_t(tile)].x, py + params[size_t(tile)].y, pz + params[size_t(tile)].z};
+            minX = std::min(minX, px), minY = std::min(minY, py), minZ = std::min(minZ, pz);
+            maxX = std::max(maxX, px + sx), maxY = std::max(maxY, mx[1]), maxZ = std::max(maxZ, pz + sz);
+            m.placed.push_back(pl);
+        }
+    }
+    if (!r.ok) return fail(error, "map data cut short");
+    if (m.placed.empty()) return fail(error, "no tiles placed");
+    for (TacticsMap::Placed& p : m.placed) {
+        p.box.x -= minX, p.box.ex -= minX;
+        p.box.y -= minY, p.box.ey -= minY;
+        p.box.z -= minZ, p.box.ez -= minZ;
+    }
+    m.sizeX = maxX - minX;
+    m.sizeY = maxY - minY;
+    m.sizeZ = maxZ - minZ;
+    *out = std::move(m);
+    return true;
+}
+
+int tacticsDrawingOrder(const TacticsBox& a, const TacticsBox& b) {
+    const int y = a.ey <= b.y ? -1 : b.ey <= a.y ? 1 : 0;
+    if (y) {
+        if (y == -1 && (b.ex <= a.x || b.ez <= a.z)) return y;
+        if (y == 1 && (a.ex <= b.x || a.ez <= b.z)) return y;
+        return y * 2;
+    }
+    const int x = a.ex <= b.x ? -1 : b.ex <= a.x ? 1 : 0;
+    if (x) return x * 2;
+    const int z = a.ez <= b.z ? -1 : b.ez <= a.z ? 1 : 0;
+    return z * 2;
+}
+
+namespace {
+
+// Depth-first visit for the topological order: `post` gets the finishing time; -1 on a cycle when detecting them.
+int visit(const std::vector<int8_t>& graph, std::vector<std::array<int, 3>>& node, int count, int i, int time,
+          bool detectCycles) {
+    node[size_t(i)][2] = 1;  // on the stack
+    for (int k = 0; k < count; ++k) {
+        if (k == i || graph[size_t(i + k * count)] >= (detectCycles ? 0 : -1)) continue;
+        if (node[size_t(k)][2] && detectCycles) return -1;
+        if (node[size_t(k)][1]) continue;
+        node[size_t(k)][1] = time++;
+        time = visit(graph, node, count, k, time, detectCycles);
+        if (time == -1) return -1;
+    }
+    node[size_t(i)][2] = 0;
+    node[size_t(i)][0] = time++;
+    return time;
+}
+
+}  // namespace
+
+void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items) {
+    const int kNode = 128;
+    const int cols = (out.width + kNode - 1) / kNode, rows = (out.height + kNode - 1) / kNode;
+    std::vector<std::vector<int>> cells(size_t(std::max(0, cols * rows)));
+    for (size_t n = 0; n < items.size(); ++n) {
+        const TacticsSceneItem& it = items[n];
+        if (!it.image || it.image->width <= 0) continue;
+        const int x0 = it.x - out.left, y0 = it.y - out.top;
+        const int x1 = x0 + it.image->width, y1 = y0 + it.image->height;
+        for (int cy = std::max(0, y0 / kNode - 1); cy < rows && cy * kNode < y1; ++cy)
+            for (int cx = std::max(0, x0 / kNode - 1); cx < cols && cx * kNode < x1; ++cx)
+                if ((cx + 1) * kNode > x0 && (cy + 1) * kNode > y0) cells[size_t(cy * cols + cx)].push_back(int(n));
+    }
+    std::vector<int8_t> graph;
+    std::vector<std::array<int, 3>> node;
+    for (int c = 0; c < cols * rows; ++c) {
+        const std::vector<int>& list = cells[size_t(c)];
+        const int count = int(list.size());
+        if (!count) continue;
+        graph.assign(size_t(count) * count, 0);
+        bool anyWeak = false;
+        auto overlap = [&](const TacticsSceneItem& a, const TacticsSceneItem& b) {
+            return a.x < b.x + b.image->width && b.x < a.x + a.image->width && a.y < b.y + b.image->height &&
+                   b.y < a.y + a.image->height;
+        };
+        for (int i = 0; i < count; ++i)
+            for (int j = i + 1; j < count; ++j) {
+                const TacticsSceneItem &a = items[size_t(list[size_t(i)])], &b = items[size_t(list[size_t(j)])];
+                if (!overlap(a, b)) continue;
+                const int res = tacticsDrawingOrder(a.box, b.box);
+                graph[size_t(i + j * count)] = int8_t(res);
+                graph[size_t(j + i * count)] = int8_t(-res);
+                anyWeak |= res == 1 || res == -1;
+            }
+        for (;;) {
+            node.assign(size_t(count), {0, 0, 0});
+            int time = 1;
+            for (int i = 0; i < count && time != -1; ++i) {
+                if (node[size_t(i)][1]) continue;
+                node[size_t(i)][1] = time++;
+                time = visit(graph, node, count, i, time, anyWeak);
+            }
+            if (time != -1) break;
+            anyWeak = false;  // a cycle: order by the certain edges only
+        }
+        std::vector<int> order(static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i) order[size_t(i)] = i;
+        std::sort(order.begin(), order.end(), [&](int a, int b) { return node[size_t(a)][0] > node[size_t(b)][0]; });
+        // Draw, clipped to the square.
+        const int sx0 = c % cols * kNode, sy0 = c / cols * kNode;
+        const int sx1 = std::min(out.width, sx0 + kNode), sy1 = std::min(out.height, sy0 + kNode);
+        for (int i : order) {
+            const TacticsSceneItem& it = items[size_t(list[size_t(i)])];
+            const RgbaImage& img = *it.image;
+            const int ox = it.x - out.left, oy = it.y - out.top;
+            for (int y = std::max(sy0, oy); y < std::min(sy1, oy + img.height); ++y)
+                for (int x = std::max(sx0, ox); x < std::min(sx1, ox + img.width); ++x) {
+                    const Rgba p = img.pixels[size_t(y - oy) * img.width + (x - ox)];
+                    if (!p.a) continue;
+                    Rgba& d = out.pixels[size_t(y) * out.width + x];
+                    d = p.a == 255 ? p : blend(d, p);
+                }
+        }
+    }
 }
 
 }  // namespace canaveral

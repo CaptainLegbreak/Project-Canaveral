@@ -76,6 +76,9 @@ target_link_libraries(tactics_check canaveral_core)
 # Reads every Tactics map tile: tactics_tiles <tiles_0.bos> [word out.ppm count]
 add_executable(tactics_tiles tests/tactics_tiles.cpp)
 target_link_libraries(tactics_tiles canaveral_core)
+# Draws a Tactics mission map: tactics_map <core> <mission .mis path> <out.ppm> [shrink]
+add_executable(tactics_map tests/tactics_map.cpp)
+target_link_libraries(tactics_map canaveral_core)
 add_executable(roofs_test tests/roofs_test.cpp)
 target_link_libraries(roofs_test canaveral_core)
 add_test(NAME roofs COMMAND roofs_test)
