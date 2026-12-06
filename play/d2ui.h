@@ -99,7 +99,7 @@ public:
     MpqSet mpq;
     Palette256 pal{};
     D2Font font16, font8, exocet;
-    Dc6 ctrl, globes, overlap, invchar, border;
+    Dc6 ctrl, globes, overlap, invchar, border, runButton;
     Dc6 icons[d2::kIconFiles];
     bool ok = false;
 
@@ -120,7 +120,7 @@ public:
         };
         const std::string p = "data\\global\\ui\\PANEL\\";
         ok = dc6(p + "800ctrlpnl7.dc6", &ctrl) && dc6(p + "hlthmana.dc6", &globes) && dc6(p + "overlap.dc6", &overlap) &&
-             dc6(p + "invchar6.dc6", &invchar) && dc6(p + "800borderframe.dc6", &border) &&
+             dc6(p + "invchar6.dc6", &invchar) && dc6(p + "800borderframe.dc6", &border) && dc6(p + "runbutton.dc6", &runButton) &&
              font16.load(mpq, "data\\local\\font\\latin\\font16") && font8.load(mpq, "data\\local\\font\\latin\\font8");
         if (!exocet.load(mpq, "data\\local\\font\\latin\\fontexocet10")) exocet = font16;
         const char* names[] = {"Am", "Ba", "Ne", "Pa", "So", "As", "Dr", ""};
@@ -179,7 +179,7 @@ public:
 
     // The control panel at the bottom: its stone frames, the life and mana globes filled to their share, and the
     // skill buttons (left: attack; right: the chosen ability).
-    void controlPanel(Image& img, float life, float mana, AbilityId right, bool rightOn) const {
+    void controlPanel(Image& img, float life, float mana, AbilityId right, bool rightOn, bool running = true) const {
         const int W = img.width, H = img.height;
         // A globe's fill, from its bottom up.
         auto globe = [&](int f, int x, float share) {
@@ -200,6 +200,8 @@ public:
         frame(img, overlap, 0, 0x1C, H - 5);
         frame(img, overlap, 1, W - 0x6E, H - 9);
         attackIcon(img, 117, H - 48);
+        // The run / walk button (Diablo II's: walking shows the walker, running the runner).
+        if (runButton.frames.size() >= 4) drawDc6(img, runButton.frames[running ? 2 : 0], pal, W / 2 - 0x91, H - 0x1C);
         if (right != AbilityId::Count) icon(img, right, W - 165, H - 48, rightOn);
     }
 

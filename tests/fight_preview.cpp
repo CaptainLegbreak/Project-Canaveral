@@ -231,13 +231,13 @@ int main(int argc, char** argv) {
                 const int fps = art->fps > 0 ? art->fps : 10;
                 int frame = int(c.animationTime * fps);
                 // Walking loops; everything else plays once and holds its last frame (a body stays down).
-                frame = c.animation == 1 ? frame % std::max(1, count) : std::min(frame, count - 1);
+                frame = (c.animation == 1 || c.animation == 19) ? frame % std::max(1, count) : std::min(frame, count - 1);
                 o.frame = frame;
             }
             // Between hexes while a step is being walked.
-            if (c.stepLeft > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {
+            if (c.stepLeft > 0 && c.fromTile >= 0 && c.stepTime > 0) {
                 const ScreenPos a = g.centerOnScreen(g.posOf(c.fromTile)), b = g.centerOnScreen(g.posOf(c.tile));
-                const float k = c.stepLeft / c.secondsPerHex;
+                const float k = c.stepLeft / c.stepTime;
                 o.x = int((a.x - b.x) * k);
                 o.y = int((a.y - b.y) * k);
             }

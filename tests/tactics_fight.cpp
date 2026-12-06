@@ -288,9 +288,9 @@ int main(int argc, char** argv) {
             const Critter& c = s.critters()[i];
             if (c.escaped()) continue;
             ScreenPos at = g.centerOnScreen(g.posOf(c.tile));
-            if (c.stepLeft > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {
+            if (c.stepLeft > 0 && c.fromTile >= 0 && c.stepTime > 0) {
                 const ScreenPos from = g.centerOnScreen(g.posOf(c.fromTile));
-                const float k = c.stepLeft / c.secondsPerHex;
+                const float k = c.stepLeft / c.stepTime;
                 at.x += int((from.x - at.x) * k);
                 at.y += int((from.y - at.y) * k);
             }

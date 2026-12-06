@@ -121,6 +121,11 @@ struct Critter {
     std::string chemName = "Buffout";
     Weapon grenade{"Frag Grenade", 20, 35, 15, true, 1.0f, Skill::Throwing, DamageType::Explosion};
     float secondsPerHex = 0.35f;
+    // Running, Diablo II's way: a hex in kRunShare of the walking time, with Fallout's run art where the critter has
+    // it. The player toggles it; the AI runs when it charges in from afar or flees.
+    bool running = false;
+    static constexpr float kRunShare = 0.55f;
+    float stepTime = 0;  // how long the step in progress takes (for drawing it between hexes)
     int fid = -1;          // its art (critter list index), for drawing
     int weaponArt = 0;     // the weapon animation set in hand (0 none, 5 pistol, ...)
 

@@ -133,6 +133,17 @@ struct Game {
     bool haveFont = false;
     std::vector<std::array<uint8_t, 256>> finishRemaps;
     std::map<std::string, int> critterArt;  // critters.lst name (6 letters, lower case) -> index
+    std::vector<std::string> critterNames;  // by index, upper case
+    std::map<int, bool> runArt;             // whether a critter's art has Fallout's run (AT)
+    bool hasRun(int fid) {
+        const int index = fid & 0xFFF;
+        auto it = runArt.find(index);
+        if (it != runArt.end()) return it->second;
+        std::vector<uint8_t> b;
+        const bool yes = index < int(critterNames.size()) && critterDat->read("ART\\CRITTERS\\" + critterNames[size_t(index)] + "AT.FRM", &b);
+        runArt[index] = yes;
+        return yes;
+    }
 
     Build build{};
     Character pc;
@@ -147,6 +158,7 @@ struct Game {
     int selected = 0;  // ability index into the hero's list
     bool gearOpen = false, paused = false, helpOpen = true, charOpen = false, skillsOpen = false;
     D2Ui ui;
+    bool runToggle = true;
     std::vector<std::string> invenList;          // ART\INVEN\INVEN.LST
     std::map<int, std::unique_ptr<Frm>> invArt;  // inventory art by its list index
     struct Label { int x, y, w, h, tile; };
@@ -190,6 +202,9 @@ struct Game {
                 std::string n = names[i].substr(0, std::min<size_t>(6, names[i].size()));
                 for (char& ch : n) ch = char(std::tolower(static_cast<unsigned char>(ch)));
                 critterArt.emplace(n, int(i));
+                std::string up = n;
+                for (char& ch : up) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+                critterNames.push_back(up);
             }
         }
         return !tables.empty();
@@ -244,6 +259,7 @@ struct Game {
         c.name = "Chosen One";
         c.character = true;
         c.controlled = true;
+        c.running = runToggle;  // Diablo II's run (R toggles)
         c.fid = heroFid;
         const int lvl = pc.level();
         c.linePercent[size_t(build.main)] = std::max(c.linePercent[size_t(build.main)], std::min(200, 100 + 10 * lvl));
@@ -492,9 +508,9 @@ struct Game {
         const Critter& me = s.critters()[0];
         // The camera is locked on the hero where he is drawn, between hexes as he walks (Diablo's camera).
         ScreenPos hp = g.centerOnScreen(g.posOf(me.tile));
-        if (me.stepLeft - subTick > 0 && me.fromTile >= 0 && me.secondsPerHex > 0) {
+        if (me.stepLeft - subTick > 0 && me.fromTile >= 0 && me.stepTime > 0) {
             const ScreenPos a = g.centerOnScreen(g.posOf(me.fromTile));
-            const float k = (me.stepLeft - subTick) / me.secondsPerHex;
+            const float k = (me.stepLeft - subTick) / me.stepTime;
             hp.x += int((a.x - hp.x) * k);
             hp.y += int((a.y - hp.y) * k);
         }
@@ -522,9 +538,10 @@ struct Game {
             o.tile = c.tile;
             o.pid = int32_t(1u << 24);
             o.rotation = int(c.facing);
-            const int weapon = (c.animation <= 1 || (c.animation >= 38 && c.animation <= 47)) ? c.weaponArt : 0;
+            const int weapon = ((c.animation <= 1 && c.animation >= 0) || (c.animation == 19 && !hasRun(c.fid)) || (c.animation >= 38 && c.animation <= 47)) ? c.weaponArt : 0;
             int anim = c.animation;
             if (anim == 16 && c.weaponArt > 0 && c.weaponArt < 5) anim = 41;
+            if (anim == 19 && !hasRun(c.fid)) anim = 1;  // no run art (creatures, robots): walking, faster
             const int fid = c.fid & 0xFFF;
             o.fid = int32_t((1u << 24) | (uint32_t(anim) << 16) | (uint32_t(anim == 41 ? c.weaponArt : weapon) << 12) | uint32_t(fid));
             if (!renderer->objectArt(o.fid)) o.fid = int32_t((1u << 24) | (uint32_t(anim) << 16) | uint32_t(fid));
@@ -534,12 +551,12 @@ struct Game {
                 int fr = int(c.animationTime * fps);
                 // Standing holds its first frame (the rest of a weapon's stand art is Fallout's idle fidget, which
                 // reads as reloading); walking loops; everything else plays once.
-                fr = c.animation == 0 ? 0 : c.animation == 1 ? fr % std::max(1, count) : std::min(fr, count - 1);
+                fr = c.animation == 0 ? 0 : (c.animation == 1 || c.animation == 19) ? fr % std::max(1, count) : std::min(fr, count - 1);
                 o.frame = fr;
             }
-            if (c.stepLeft - subTick > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {
+            if (c.stepLeft - subTick > 0 && c.fromTile >= 0 && c.stepTime > 0) {
                 const ScreenPos a = g.centerOnScreen(g.posOf(c.fromTile)), bb = g.centerOnScreen(g.posOf(c.tile));
-                const float k = (c.stepLeft - subTick) / c.secondsPerHex;
+                const float k = (c.stepLeft - subTick) / c.stepTime;
                 o.x = int((a.x - bb.x) * k);
                 o.y = int((a.y - bb.y) * k);
             }
@@ -697,7 +714,7 @@ struct Game {
             on = (a == AbilityId::DeadEye && me.deadEye) || (a == AbilityId::Counter && me.counter) || (a == AbilityId::SpinUp && me.spinUp) ||
                  (a == AbilityId::Brace && me.braced) || (a == AbilityId::Rally && me.rally) || (a == AbilityId::Inspire && me.inspire);
         }
-        ui.controlPanel(frame, float(me.hitPoints) / std::max(1, me.maxHitPoints), me.ap / std::max(1, me.maxAp), right, on);
+        ui.controlPanel(frame, float(me.hitPoints) / std::max(1, me.maxHitPoints), me.ap / std::max(1, me.maxAp), right, on, runToggle);
         // The belt's first slot: stimpaks.
         if (const ItemProto* st = items.byName("Stimpak"))
             if (me.stimpaks > 0) {
@@ -903,7 +920,7 @@ struct Game {
                                "Left click: walk, attack, or pick up a drop's name",
                                "Right click: use the ability on the right button",
                                "F1-F8 or the wheel: choose an ability; S or the right button: all of them",
-                               "1 or Q: stimpak (the belt)",
+                               "1 or Q: stimpak (the belt)     R: run / walk",
                                "I: inventory     C: character     Space: pause",
                                "N: next encounter (or get back up after dying)",
                                "H: this help     Esc: quit",
@@ -1035,6 +1052,10 @@ int main(int argc, char** argv) {
                     if (k == SDLK_c || k == SDLK_a) game.charOpen = !game.charOpen;
                     if (k == SDLK_s || k == SDLK_t) game.skillsOpen = !game.skillsOpen;
                     if (k == SDLK_h) game.helpOpen = !game.helpOpen;
+                    if (k == SDLK_r) {
+                        game.runToggle = !game.runToggle;
+                        game.enc->fight->critter(0).running = game.runToggle;
+                    }
                     if (k == SDLK_SPACE) game.paused = !game.paused;
                     if (k == SDLK_n) {
                         if (!game.enc->fight->critters()[0].alive()) {
@@ -1065,6 +1086,11 @@ int main(int argc, char** argv) {
         if ((leftClick || rightClick) && overCharacter) leftClick = rightClick = false;
         if (leftClick && mx >= kW - 165 && mx < kW - 117 && my >= kH - 48) game.skillsOpen = !game.skillsOpen, leftClick = false;
         if (leftClick && mx >= 117 && mx < 165 && my >= kH - 48) leftClick = false;
+        if (leftClick && mx >= kW / 2 - 0x91 && mx <= kW / 2 - 0x80 && my >= kH - 0x1C && my <= kH - 8) {
+            game.runToggle = !game.runToggle;
+            me.running = game.runToggle;
+            leftClick = false;
+        }
         if (overPanel) leftClick = rightClick = false;
         const int hover = !overInventory && !overCharacter && !overPanel ? game.critterAt(mx, my) : -1;
         if (autoEnv) {
@@ -1217,7 +1243,8 @@ int main(int argc, char** argv) {
             static Uint64 start = SDL_GetTicks64();
             const float t = (SDL_GetTicks64() - start) / 1000.0f;
             if (t >= nextShot) {
-                nextShot += 2.0f;
+                static const float every = std::getenv("CANAVERAL_SHOT_EVERY") ? float(std::atof(std::getenv("CANAVERAL_SHOT_EVERY"))) : 2.0f;
+                nextShot += every;
                 char name[512];
                 std::snprintf(name, sizeof name, "%s/shot%03d.ppm", shots, shotCount++);
                 writePpm(frame, name);

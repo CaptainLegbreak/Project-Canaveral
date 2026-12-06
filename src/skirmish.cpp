@@ -139,12 +139,15 @@ void Skirmish::stepToward(int i, int tile, bool away) {
     if (next < 0 || occupied(next, i)) return;
     me.facing = g.direction(g.posOf(me.tile), g.posOf(next));
     me.fromTile = me.tile;
-    me.stepLeft = me.secondsPerHex;
     me.tile = next;
     me.lastMoved = time_;
-    moveTimer_[i] = me.secondsPerHex * (me.slowSeconds > 0 ? 2.0f : 1.0f) * (me.hasteSeconds > 0 ? 0.6f : 1.0f);
-    if (me.animation != 1) animate(me, 1);
-    NoiseKind step = away ? NoiseKind::Run : NoiseKind::Step;
+    const bool run = me.running && !me.sneaking;
+    moveTimer_[i] = me.secondsPerHex * (run ? Critter::kRunShare : 1.0f) * (me.slowSeconds > 0 ? 2.0f : 1.0f) *
+                    (me.hasteSeconds > 0 ? 0.6f : 1.0f);
+    me.stepTime = me.stepLeft = moveTimer_[i];
+    const int moving = run ? 19 : 1;  // Fallout's running (AT) or walking (AB)
+    if (me.animation != moving) animate(me, moving);
+    NoiseKind step = away || run ? NoiseKind::Run : NoiseKind::Step;
     if (me.sneaking && (!away || me.mods.silentRunning)) step = NoiseKind::SneakStep;
     noise(me.tile, step);
 }
@@ -702,7 +705,7 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
             }
             me.fromTile = me.tile;
             me.tile = best;
-            me.stepLeft = 0.2f;
+            me.stepTime = me.stepLeft = 0.2f;
             me.lastMoved = time_;
             strikeWith(target, 120, 20, 100, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
             break;
@@ -1197,7 +1200,7 @@ void Skirmish::attack(int i, int t) {
             if (g.contains(p) && !(level_.block[size_t(g.tileOf(p))] & kBlockMove) && !occupied(g.tileOf(p), t)) {
                 o.fromTile = o.tile;
                 o.tile = g.tileOf(p);
-                o.stepLeft = 0.15f;
+                o.stepTime = o.stepLeft = 0.15f;
                 say("  " + o.name + " is knocked back");
             }
         }
@@ -1250,9 +1253,12 @@ void Skirmish::execute(int i, const AiDecision& d) {
             if (d.tile >= 0 && d.tile != me.tile) me.facing = g.direction(g.posOf(me.tile), g.posOf(d.tile));
             break;
         case AiAction::MoveTo:
+            if (!me.controlled) me.running = false;
+            [[fallthrough]];
         case AiAction::TakeCover: stepToward(i, d.tile, false); break;
         case AiAction::Flee:
-            if (me.animation != 1) bark(me, &FalloutAiPacket::run);
+            if (!me.controlled) me.running = false;  // backing off at a walk (a monster that outran its foes would never be finished)
+            if (me.animation != 1 && me.animation != 19) bark(me, &FalloutAiPacket::run);
             stepToward(i, d.tile, true);
             break;
         case AiAction::Attack:
@@ -1278,6 +1284,7 @@ void Skirmish::execute(int i, const AiDecision& d) {
                 else if (dist <= 5 && chooseAbility(i) == AbilityId::Charge && useAbility(i, AbilityId::Charge, me.target)) {
                     // charged in
                 } else {
+                    me.running = me.controlled ? me.running : dist > 3;  // charging in from afar
                     stepToward(i, critters_[me.target].tile, false);
                 }
             }
