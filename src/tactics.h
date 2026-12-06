@@ -124,7 +124,25 @@ struct TacticsSceneItem {
     TacticsBox box;
     const RgbaImage* image = nullptr;
     int x = 0, y = 0;  // where the picture's corner goes on screen
+    uint8_t alpha = 255;  // 0: not drawn (cut away); less than 255: faded
 };
 void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items);
+
+// The cutaway, after FreeFT's occluders (occluder_map.cpp), made automatic for Tactics' maps:
+//  - Roofs: each roof and whatever stands on it or above it (tiles touching it from its height up) is one occluder,
+//    found by flooding out from every roof tile. Standing under one hides it, and every occluder above a hidden one
+//    (upper floors) goes with it, so the player sees into the building.
+//  - Walls: a wall or tall object in front of the player (drawn after them) that covers them on screen and rises above
+//    their middle is faded, so the player is never lost behind a wall.
+struct TacticsOccluders {
+    std::vector<int> of;                     // per placed tile: its occluder, or -1
+    std::vector<std::vector<int>> members;   // per occluder: its placed tiles
+    std::vector<TacticsBox> bounds;          // per occluder: the box around them
+};
+TacticsOccluders buildTacticsOccluders(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes);
+// The alpha for each placed tile with the player in `spectator` (255 shown, 0 cut away, kTacticsFaded faded).
+constexpr uint8_t kTacticsFaded = 96;
+std::vector<uint8_t> tacticsCutaway(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes,
+                                    const TacticsOccluders& occluders, const TacticsBox& spectator);
 
 }  // namespace canaveral

@@ -1,0 +1,59 @@
+// The Tactics drawing order and the cutaway on a made-up house: a floor, four walls, a roof and a chimney on it, with
+// a second house's roof next door.
+#include "../src/tactics.h"
+
+#include <cstdio>
+
+using namespace canaveral;
+
+static int failures = 0;
+#define CHECK(c)                                                              \
+    do {                                                                      \
+        if (!(c)) {                                                           \
+            std::printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #c); \
+            ++failures;                                                       \
+        }                                                                     \
+    } while (0)
+
+int main() {
+    // Drawing order: lower first, then by x, then by z.
+    CHECK(tacticsDrawingOrder({0, 0, 0, 4, 1, 4}, {0, 1, 0, 4, 5, 4}) < 0);
+    CHECK(tacticsDrawingOrder({0, 1, 0, 4, 5, 4}, {0, 0, 0, 4, 1, 4}) > 0);
+    CHECK(tacticsDrawingOrder({0, 0, 0, 4, 4, 4}, {4, 0, 0, 8, 4, 4}) == -2);
+    CHECK(tacticsDrawingOrder({0, 0, 4, 4, 4, 8}, {0, 0, 0, 4, 4, 4}) == 2);
+
+    // Tiles: 0 floor, 1 wall, 2 roof, 3 object.
+    TacticsMap m;
+    m.tiles = {"floor", "wall", "roof", "object"};
+    const std::vector<TacticsTileType> types{TacticsTileType::Floor, TacticsTileType::Wall, TacticsTileType::Roof,
+                                             TacticsTileType::Object};
+    auto put = [&](int tile, TacticsBox b) { m.placed.push_back({tile, b}); };
+    put(0, {0, 0, 0, 40, 1, 40});    // 0 floor
+    put(1, {0, 1, 0, 40, 20, 2});    // 1 back wall (low z)
+    put(1, {0, 1, 38, 40, 20, 40});  // 2 front wall (high z, in front of the room)
+    put(1, {0, 1, 0, 2, 20, 40});    // 3 left wall
+    put(1, {38, 1, 0, 40, 20, 40});  // 4 right wall
+    put(2, {0, 20, 0, 20, 22, 40});  // 5 roof, two halves
+    put(2, {20, 20, 0, 40, 22, 40});  // 6
+    put(3, {10, 22, 10, 14, 30, 14});  // 7 a chimney on the roof
+    put(2, {60, 20, 0, 80, 22, 40});   // 8 next door's roof
+    m.sizeX = 80, m.sizeY = 30, m.sizeZ = 40;
+    const TacticsOccluders o = buildTacticsOccluders(m, types);
+    CHECK(o.members.size() == 2);                          // the house and next door
+    CHECK(o.of[5] == o.of[6] && o.of[7] == o.of[5]);       // both roof halves and the chimney together
+    CHECK(o.of[1] == -1 && o.of[0] == -1);                 // walls and floor below the roof aren't part of it
+    CHECK(o.of[8] != o.of[5]);
+
+    // Outside: nothing cut away.
+    const std::vector<uint8_t> outside = tacticsCutaway(m, types, o, {100, 0, 100, 104, 9, 104});
+    for (uint8_t a : outside) CHECK(a == 255);
+    // Inside: the roof and chimney go, next door stays, the front wall in front of the player fades, the back stays.
+    const std::vector<uint8_t> inside = tacticsCutaway(m, types, o, {18, 1, 30, 22, 10, 34});
+    CHECK(inside[5] == 0 && inside[6] == 0 && inside[7] == 0);
+    CHECK(inside[8] == 255);
+    CHECK(inside[2] == kTacticsFaded);
+    CHECK(inside[1] == 255 && inside[0] == 255);
+    if (failures) return 1;
+    std::printf("tactics: ok\n");
+    return 0;
+}

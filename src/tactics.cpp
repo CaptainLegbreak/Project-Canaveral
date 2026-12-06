@@ -308,6 +308,10 @@ bool parseTacticsTile(const std::vector<uint8_t>& data, const std::string& name,
     std::string lower = name;  // archive names come lower-cased
     for (char& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
     t.invisible = lower.find("invisible tile") != std::string::npos;
+    // Some roofs are marked as floors (the raiders' "rooves"); their folder says what they are.
+    if (t.type == TacticsTileType::Floor &&
+        (lower.find("roof") != std::string::npos || lower.find("roove") != std::string::npos))
+        t.type = TacticsTileType::Roof;
     if (t.invisible) t.seeThrough = true;
     const int unknown = version == '9' ? 0 : version == '7' ? 2 : version == '6' ? 3 : 1;
     r.need(size_t(unknown));
@@ -550,17 +554,151 @@ void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items
         const int sx1 = std::min(out.width, sx0 + kNode), sy1 = std::min(out.height, sy0 + kNode);
         for (int i : order) {
             const TacticsSceneItem& it = items[size_t(list[size_t(i)])];
+            if (!it.alpha) continue;
             const RgbaImage& img = *it.image;
             const int ox = it.x - out.left, oy = it.y - out.top;
             for (int y = std::max(sy0, oy); y < std::min(sy1, oy + img.height); ++y)
                 for (int x = std::max(sx0, ox); x < std::min(sx1, ox + img.width); ++x) {
-                    const Rgba p = img.pixels[size_t(y - oy) * img.width + (x - ox)];
+                    Rgba p = img.pixels[size_t(y - oy) * img.width + (x - ox)];
+                    if (it.alpha < 255) p.a = uint8_t(p.a * it.alpha / 255);
                     if (!p.a) continue;
                     Rgba& d = out.pixels[size_t(y) * out.width + x];
                     d = p.a == 255 ? p : blend(d, p);
                 }
         }
     }
+}
+
+namespace {
+
+bool overlapsXZ(const TacticsBox& a, const TacticsBox& b) {
+    return a.x < b.ex && b.x < a.ex && a.z < b.ez && b.z < a.ez;
+}
+
+// Placed tiles bucketed by 16 x 16 units of the ground, for finding neighbours.
+struct GroundIndex {
+    static constexpr int kCell = 16;
+    int cols = 1, rows = 1;
+    std::vector<std::vector<int>> cells;
+    explicit GroundIndex(const TacticsMap& m) {
+        cols = m.sizeX / kCell + 2;
+        rows = m.sizeZ / kCell + 2;
+        cells.resize(size_t(cols) * rows);
+        for (size_t i = 0; i < m.placed.size(); ++i) {
+            const TacticsBox& b = m.placed[i].box;
+            for (int cz = std::max(0, b.z / kCell); cz <= std::min(rows - 1, (b.ez - 1) / kCell); ++cz)
+                for (int cx = std::max(0, b.x / kCell); cx <= std::min(cols - 1, (b.ex - 1) / kCell); ++cx)
+                    cells[size_t(cz) * cols + cx].push_back(int(i));
+        }
+    }
+    template <class F> void near(const TacticsBox& b, F f) const {
+        for (int cz = std::max(0, b.z / kCell); cz <= std::min(rows - 1, std::max(0, b.ez - 1) / kCell); ++cz)
+            for (int cx = std::max(0, b.x / kCell); cx <= std::min(cols - 1, std::max(0, b.ex - 1) / kCell); ++cx)
+                for (int i : cells[size_t(cz) * cols + cx]) f(i);
+    }
+};
+
+}  // namespace
+
+TacticsOccluders buildTacticsOccluders(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes) {
+    TacticsOccluders o;
+    o.of.assign(map.placed.size(), -1);
+    const GroundIndex index(map);
+    auto typeOf = [&](int i) {
+        const int t = map.placed[size_t(i)].tile;
+        return t < int(tileTypes.size()) ? tileTypes[size_t(t)] : TacticsTileType::Unknown;
+    };
+    for (size_t seed = 0; seed < map.placed.size(); ++seed) {
+        if (o.of[seed] != -1 || typeOf(int(seed)) != TacticsTileType::Roof) continue;
+        const int id = int(o.members.size());
+        const int minHeight = map.placed[seed].box.y;  // the roof's height: walls below it stay
+        o.members.emplace_back();
+        TacticsBox bound = map.placed[seed].box;
+        std::vector<int> stack{int(seed)};
+        o.of[seed] = id;
+        while (!stack.empty()) {
+            const int cur = stack.back();
+            stack.pop_back();
+            o.members.back().push_back(cur);
+            const TacticsBox& b = map.placed[size_t(cur)].box;
+            bound = {std::min(bound.x, b.x), std::min(bound.y, b.y), std::min(bound.z, b.z),
+                     std::max(bound.ex, b.ex), std::max(bound.ey, b.ey), std::max(bound.ez, b.ez)};
+            // Touching it sideways (one unit apart at most), from the roof's height up (FreeFT: enlarged by 1 in x and
+            // z, 256 up).
+            const TacticsBox around{b.x - 1, std::max(b.y - 1, minHeight), b.z - 1, b.ex + 1, b.ey + 256, b.ez + 1};
+            index.near(around, [&](int k) {
+                if (o.of[size_t(k)] != -1) return;
+                const TacticsBox& n = map.placed[size_t(k)].box;
+                if (n.y < minHeight) return;  // the walls holding it up stay
+                if (n.ex <= around.x || n.x >= around.ex || n.ez <= around.z || n.z >= around.ez || n.ey <= around.y ||
+                    n.y >= around.ey)
+                    return;
+                o.of[size_t(k)] = id;
+                stack.push_back(k);
+            });
+        }
+        o.bounds.push_back(bound);
+    }
+    return o;
+}
+
+std::vector<uint8_t> tacticsCutaway(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes,
+                                    const TacticsOccluders& occluders, const TacticsBox& spectator) {
+    std::vector<uint8_t> alpha(map.placed.size(), 255);
+    const int n = int(occluders.members.size());
+    std::vector<bool> hidden(size_t(n), false);
+    // Roofs over the player: some tile of the occluder is right above them.
+    for (int k = 0; k < n; ++k) {
+        if (occluders.bounds[size_t(k)].y < spectator.y + 2 || !overlapsXZ(occluders.bounds[size_t(k)], spectator)) continue;
+        for (int m : occluders.members[size_t(k)]) {
+            const TacticsBox& b = map.placed[size_t(m)].box;
+            if (b.y >= spectator.y + 2 && overlapsXZ(b, spectator)) {
+                hidden[size_t(k)] = true;
+                break;
+            }
+        }
+    }
+    // And whatever stands above a hidden one (upper floors), until nothing changes.
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (int a = 0; a < n; ++a) {
+            if (hidden[size_t(a)]) continue;
+            for (int b = 0; b < n && !hidden[size_t(a)]; ++b)
+                if (hidden[size_t(b)] && occluders.bounds[size_t(a)].y >= occluders.bounds[size_t(b)].ey - 1 &&
+                    overlapsXZ(occluders.bounds[size_t(a)], occluders.bounds[size_t(b)]))
+                    hidden[size_t(a)] = changed = true;
+        }
+    }
+    for (size_t i = 0; i < map.placed.size(); ++i)
+        if (occluders.of[i] >= 0 && hidden[size_t(occluders.of[i])]) alpha[i] = 0;
+    // Walls in front of the player covering them on screen.
+    int sx0, sy0, sx1, sy1;
+    tacticsWorldToScreen(spectator.x, spectator.ey, spectator.ez, &sx0, &sy0);  // the box's left top on screen...
+    tacticsWorldToScreen(spectator.ex, spectator.y, spectator.z, &sx1, &sy1);
+    const int left = std::min(sx0, sx1) - 24, right = std::max(sx0, sx1) + 24;
+    int topY, bottomY, tx, bx;
+    tacticsWorldToScreen(spectator.x, spectator.ey, spectator.z, &tx, &topY);
+    tacticsWorldToScreen(spectator.ex, spectator.y, spectator.ez, &bx, &bottomY);
+    const int top = topY - 24, bottom = bottomY + 8;
+    const int middle = (spectator.y + spectator.ey) / 2;
+    for (size_t i = 0; i < map.placed.size(); ++i) {
+        if (alpha[i] != 255) continue;
+        const int t = map.placed[i].tile;
+        const TacticsTileType type = t < int(tileTypes.size()) ? tileTypes[size_t(t)] : TacticsTileType::Unknown;
+        if (type == TacticsTileType::Floor || type == TacticsTileType::Roof) continue;
+        const TacticsBox& b = map.placed[i].box;
+        if (b.ey <= middle || tacticsDrawingOrder(b, spectator) <= 0) continue;  // low, or behind the player
+        // The wall's box on screen against the player's.
+        int ax, ay, cx, cy, dx, dy, ex, ey;
+        tacticsWorldToScreen(b.x, b.ey, b.ez, &ax, &ay);
+        tacticsWorldToScreen(b.ex, b.ey, b.z, &cx, &cy);
+        tacticsWorldToScreen(b.x, b.ey, b.z, &dx, &dy);
+        tacticsWorldToScreen(b.ex, b.y, b.ez, &ex, &ey);
+        const int wl = std::min(ax, cx), wr = std::max(ax, cx), wt = dy, wb = ey;
+        if (wr < left || wl > right || wb < top || wt > bottom) continue;
+        alpha[i] = kTacticsFaded;
+    }
+    return alpha;
 }
 
 }  // namespace canaveral
