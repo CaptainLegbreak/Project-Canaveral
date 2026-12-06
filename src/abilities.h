@@ -43,6 +43,8 @@ enum class AbilityId {
     Intimidate, Rally, Inspire, Persuade, Negotiate, CommandersCall,
     // Engineering
     DeployTurret, Eyebot, MisterHandy, Protectron, Assaultron, SentryBot, FieldRepair,
+    // Science
+    Hack, Overload, Scan, RadPulse, NeuralDisruptor, Teleport,
     Count
 };
 

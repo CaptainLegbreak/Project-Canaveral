@@ -415,6 +415,40 @@ int main() {
         s.run(3.0f);
         CHECK(logHas(s, "builds a"));
     }
+    // Science: a robot hacked to our side, Overload, Scan lowering resistances, Rad Pulse, Neural Disruptor, Teleport.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 29);
+        Critter sci = specialist(at(100, 100), Skill::Science, SkillLine::Science,
+                                 {"Laser Pistol", 5, 10, 8, true, 1.0f, Skill::EnergyWeapons, DamageType::Laser});
+        sci.faction = f.find("Player");
+        s.add(sci);
+        crowd(s, f, 3, 200);
+        Critter bot = dummy("Robot", at(103, 102));
+        bot.kind = CreatureKind::Robot;
+        bot.faction = f.find("Raiders");
+        bot.maxHitPoints = bot.hitPoints = 300;
+        s.add(bot);  // index 4
+        CHECK(!s.useAbility(0, AbilityId::Hack, 1));  // not a robot
+        CHECK(s.useAbility(0, AbilityId::Hack, 4) && s.critters()[4].faction == s.critters()[0].faction);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::Scan, 1) && s.critters()[1].scannedSeconds > 0);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::RadPulse, 0) && (s.critters()[1].dotSeconds > 0 || s.critters()[2].dotSeconds > 0 || s.critters()[3].dotSeconds > 0));
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::NeuralDisruptor, 2) && s.critters()[2].faction == s.factions().find("Confused"));
+        s.critter(0).ap = 50;
+        const int before = s.critters()[0].tile;
+        CHECK(s.useAbility(0, AbilityId::Teleport, 1) && s.critters()[0].tile != before);
+        // A hostile robot bursts.
+        Critter bot2 = dummy("Robot 2", at(110, 100));
+        bot2.kind = CreatureKind::Robot;
+        bot2.faction = f.find("Raiders");
+        bot2.maxHitPoints = bot2.hitPoints = 90;
+        const int b2 = s.add(bot2);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::Overload, b2) && s.critters()[size_t(b2)].hitPoints < 90);
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;

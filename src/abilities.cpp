@@ -146,6 +146,18 @@ const std::vector<Ability>& abilityList() {
          "A war machine with a minigun (Fire Golem)."},
         {AbilityId::FieldRepair, "Field Repair", SkillLine::Engineering, 200, 10, false,
          "Your robots within six hexes mended by half their life, and you by a tenth (Golem Mastery)."},
+        {AbilityId::Hack, "Hack", SkillLine::Science, 25, 10, false,
+         "A robot or turret (not a boss) fights for you for twenty seconds (Conversion)."},
+        {AbilityId::Overload, "Overload", SkillLine::Science, 50, 9, false,
+         "A robot or turret's core bursts: a third of its life to it and to everyone next to it (Corpse Explosion)."},
+        {AbilityId::Scan, "Scan", SkillLine::Science, 75, 6, false,
+         "The target's weak spots found: its resistances a quarter lower for ten seconds (Lower Resist)."},
+        {AbilityId::RadPulse, "Rad Pulse", SkillLine::Science, 100, 11, false,
+         "Radiation through every living foe within three hexes, burning over five seconds (Poison Nova)."},
+        {AbilityId::NeuralDisruptor, "Neural Disruptor", SkillLine::Science, 150, 12, false,
+         "The target and the foes next to it turn on whoever is near for six seconds; not bosses (Confuse)."},
+        {AbilityId::Teleport, "Teleport", SkillLine::Science, 200, 8, false,
+         "A prototype jump: away from a foe when you shoot, beside it when you fight up close (Teleport)."},
     };
     return kList;
 }

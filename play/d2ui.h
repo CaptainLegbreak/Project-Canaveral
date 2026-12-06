@@ -88,6 +88,12 @@ inline IconRef iconFor(AbilityId id) {
         case AbilityId::Assaultron: return {Ne, 48};         // Iron Golem
         case AbilityId::SentryBot: return {Ne, 56};          // Fire Golem
         case AbilityId::FieldRepair: return {Ne, 26};        // Golem Mastery
+        case AbilityId::Hack: return {Pa, 40};               // Conversion
+        case AbilityId::Overload: return {Ne, 16};           // Corpse Explosion
+        case AbilityId::Scan: return {Ne, 50};               // Lower Resist
+        case AbilityId::RadPulse: return {Ne, 52};           // Poison Nova
+        case AbilityId::NeuralDisruptor: return {Ne, 30};    // Confuse
+        case AbilityId::Teleport: return {So, 36};           // Teleport
         default: return {Generic, 2};                        // a plain attack
     }
 }

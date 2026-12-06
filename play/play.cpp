@@ -57,7 +57,7 @@ const Build kBuilds[] = {
     {"Gunslinger (Guns, Medicine)", "Assault Rifle", Skill::SmallGuns, SkillLine::Guns, SkillLine::Medicine, 5, 8, 5, 4, 7, 8, 3},
     {"Bruiser (Melee, Leadership)", "Super Sledge", Skill::Melee, SkillLine::Melee, SkillLine::Leadership, 9, 5, 8, 6, 4, 6, 2},
     {"Brawler (Unarmed, Medicine)", "Power Fist", Skill::Unarmed, SkillLine::Unarmed, SkillLine::Medicine, 8, 5, 8, 3, 5, 8, 3},
-    {"Scientist (Energy Weapons, Engineering)", "Laser Rifle", Skill::EnergyWeapons, SkillLine::EnergyWeapons, SkillLine::Engineering, 4, 7, 5, 4, 10, 6, 4},
+    {"Scientist (Energy Weapons, Science)", "Laser Rifle", Skill::EnergyWeapons, SkillLine::EnergyWeapons, SkillLine::Science, 4, 7, 5, 4, 10, 6, 4},
     {"Heavy (Heavy Weapons, Engineering)", "Minigun", Skill::BigGuns, SkillLine::HeavyWeapons, SkillLine::Engineering, 9, 6, 8, 3, 5, 5, 4},
     {"Demolitionist (Demolitions, Guns)", "Desert Eagle .44", Skill::SmallGuns, SkillLine::Demolitions, SkillLine::Guns, 6, 7, 6, 4, 6, 7, 4},
 };

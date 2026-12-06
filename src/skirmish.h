@@ -85,6 +85,7 @@ struct Critter {
     int orderMove = -1, orderAttack = -1, orderTarget = -1;
     AbilityId orderAbility = AbilityId::Count;
     float lifeSeconds = 0, markedSeconds = 0;
+    float scannedSeconds = 0;  // Scan (Science): resistances a quarter lower while it lasts
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;

@@ -467,6 +467,25 @@ std::pair<AbilityId, int> Skirmish::chooseSupport(int i) const {
                         AbilityId::Eyebot})
         if (!out[size_t(k)] && has(k)) return {k, i};
     if (turrets < 2 && has(AbilityId::DeployTurret)) return {AbilityId::DeployTurret, i};
+    // Science: robots turned or burst, a big foe scanned, crowds irradiated or confused, a jump out of a melee.
+    if (me.target >= 0) {
+        const Critter& t = critters_[size_t(me.target)];
+        int adjacent = 0, nearMe = 0, nearTarget = 0;
+        for (size_t k = 0; k < critters_.size(); ++k) {
+            const Critter& o = critters_[k];
+            if (!o.fighting() || !factions_.hostile(me.faction, o.faction)) continue;
+            const int d = g.distance(g.posOf(me.tile), g.posOf(o.tile));
+            adjacent += d <= 1;
+            nearMe += d <= 3 && o.kind != CreatureKind::Robot;
+            nearTarget += g.distance(g.posOf(t.tile), g.posOf(o.tile)) <= 1;
+        }
+        if (t.kind == CreatureKind::Robot && t.elite < 2 && has(AbilityId::Hack)) return {AbilityId::Hack, me.target};
+        if (t.kind == CreatureKind::Robot && has(AbilityId::Overload)) return {AbilityId::Overload, me.target};
+        if (me.weapon.ranged && adjacent >= 1 && has(AbilityId::Teleport)) return {AbilityId::Teleport, me.target};
+        if (nearTarget >= 3 && has(AbilityId::NeuralDisruptor)) return {AbilityId::NeuralDisruptor, me.target};
+        if (nearMe >= 2 && has(AbilityId::RadPulse)) return {AbilityId::RadPulse, i};
+        if (t.scannedSeconds <= 0 && t.maxHitPoints >= me.maxHitPoints / 2 && has(AbilityId::Scan)) return {AbilityId::Scan, me.target};
+    }
     if (me.ap > me.maxAp * 0.6f && has(AbilityId::Rally) && !me.rally && auraOn(i, &Critter::rally) == 0)
         return {AbilityId::Rally, i};
     if (me.ap > me.maxAp * 0.6f && has(AbilityId::Inspire) && !me.inspire && auraOn(i, &Critter::inspire) == 0)
@@ -1020,6 +1039,93 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
             me.hitPoints = std::min(me.maxHitPoints, me.hitPoints + me.maxHitPoints / 10);
             me.cooldown = 1.0f;
             break;
+        case AbilityId::Hack: {
+            Critter& c = critters_[size_t(target)];
+            if (c.kind != CreatureKind::Robot || c.elite >= 2 || !factions_.hostile(me.faction, c.faction)) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            if (c.homeFaction < 0) c.homeFaction = c.faction;
+            c.faction = me.faction;
+            c.persuadedSeconds = 20.0f + bonus / 4.0f;
+            c.target = -1;
+            for (Critter& o : critters_)
+                if (o.target == target && !factions_.hostile(o.faction, c.faction)) o.target = -1;
+            say("  " + c.name + " is hacked");
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::Overload: {
+            Critter& c = critters_[size_t(target)];
+            if (c.kind != CreatureKind::Robot) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            const int burst = std::max(5, c.maxHitPoints / 3) * (100 + bonus) / 100;
+            say("  " + c.name + "'s core overloads");
+            for (int o : hostileFoes([&](int, const Critter& x) { return g.distance(g.posOf(x.tile), g.posOf(tt)) <= 1; }))
+                hurt(o, i, burst);
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::Scan:
+            critters_[size_t(target)].scannedSeconds = 10.0f;
+            say("  " + critters_[size_t(target)].name + " is scanned");
+            me.cooldown = 0.6f;
+            break;
+        case AbilityId::RadPulse: {
+            const int lvl = std::max(1, me.level);
+            for (int o : hostileFoes([&](int, const Critter& x) {
+                     return x.kind != CreatureKind::Robot && g.distance(g.posOf(me.tile), g.posOf(x.tile)) <= 3;
+                 }))
+                afflict(o, (10 + 4 * lvl) * (100 + bonus) / 100, 5.0f);
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::NeuralDisruptor: {
+            int confused = factions_.find("Confused");
+            if (confused < 0) confused = factions_.add("Confused", true);  // hostile to everyone
+            int n = 0;
+            for (int o : hostileFoes([&](int, const Critter& x) {
+                     return x.elite < 2 && !x.character && g.distance(g.posOf(x.tile), g.posOf(tt)) <= 1;
+                 })) {
+                Critter& c = critters_[size_t(o)];
+                if (c.homeFaction < 0) c.homeFaction = c.faction;
+                c.faction = confused;
+                c.persuadedSeconds = 6.0f + bonus / 10.0f;
+                c.target = -1;
+                ++n;
+            }
+            say("  " + std::to_string(n) + " lose their minds");
+            me.cooldown = 1.0f;
+            break;
+        }
+        case AbilityId::Teleport: {
+            // Shooters jump away (five or six hexes from the foe), fighters up close jump beside it.
+            const bool away = me.weapon.ranged;
+            int best = -1, bestScore = -1000;
+            for (int dy = -7; dy <= 7; ++dy)
+                for (int dx = -7; dx <= 7; ++dx) {
+                    const HexPos p{g.posOf(me.tile).x + dx, g.posOf(me.tile).y + dy};
+                    if (!g.contains(p)) continue;
+                    const int t = g.tileOf(p);
+                    if ((level_.block[size_t(t)] & kBlockMove) || occupied(t, i)) continue;
+                    const int fromFoe = g.distance(p, g.posOf(tt)), fromMe = g.distance(p, g.posOf(me.tile));
+                    if (fromMe > 7) continue;
+                    const int score = away ? -std::abs(fromFoe - 6) * 10 - fromMe : (fromFoe == 1 ? 100 - fromMe : -fromFoe * 10);
+                    if (score > bestScore) bestScore = score, best = t;
+                }
+            if (best < 0) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            me.tile = best;
+            me.fromTile = -1;
+            me.stepLeft = 0;
+            say("  " + me.name + " blinks across");
+            me.cooldown = 0.4f;
+            break;
+        }
         case AbilityId::GroundPound:
             for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
                 strikeWith(o, 100, 0, o == target ? 130 : 0, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
@@ -1126,7 +1232,7 @@ void Skirmish::attack(int i, int t) {
     d.bonus = me.weapon.ranged ? me.mods.bonusRangedDamage : derive(me.special).meleeDamage + me.mods.bonusMeleeDamage;
     const int type = int(me.weapon.damageType);
     d.threshold = o.threshold[type];
-    d.resistance = o.resistance[type] + o.mods.resistance[type];
+    d.resistance = o.resistance[type] + o.mods.resistance[type] - (o.scannedSeconds > 0 ? 25 : 0);
     d.ammoMultiplier = me.weapon.ammoMultiplier;
     d.ammoDivisor = me.weapon.ammoDivisor;
     d.ammoResistanceModifier = me.weapon.ammoResistance;
@@ -1151,7 +1257,7 @@ void Skirmish::attack(int i, int t) {
         if (kind == DamageType::Emp && o.kind != CreatureKind::Robot) return 0;
         const int et = int(kind);
         const int raw = rollRange(wl.lo[size_t(prop)], hi);
-        int res = o.resistance[et] + o.mods.resistance[et];
+        int res = o.resistance[et] + o.mods.resistance[et] - (o.scannedSeconds > 0 ? 25 : 0);
         if (penetrate) res = res * (100 - std::min(100, penetrate)) / 100;
         if (res >= 100) return 0;  // immune (a Diablo II monster's immunity)
         return std::max(0, raw - o.threshold[et]) * (100 - std::clamp(res, -100, 90)) / 100;
@@ -1350,11 +1456,15 @@ int Skirmish::abilityReach(int i, AbilityId id) const {
         case AbilityId::Charge: return 5;
         case AbilityId::FieldDressing: return 1;
         case AbilityId::Revive: return 3;
-        case AbilityId::Persuade: return 8;
+        case AbilityId::Persuade: case AbilityId::Hack: case AbilityId::Overload: case AbilityId::Scan:
+        case AbilityId::NeuralDisruptor:
+            return 8;
+        case AbilityId::Teleport: return 12;
         case AbilityId::StimBurst: case AbilityId::Purge: case AbilityId::AdrenalineShot: case AbilityId::Intimidate:
         case AbilityId::CommandersCall: case AbilityId::StaticField: case AbilityId::KnifeFan: case AbilityId::RemoteDetonation:
         case AbilityId::FieldRepair: case AbilityId::DeployTurret: case AbilityId::Eyebot: case AbilityId::MisterHandy:
         case AbilityId::Protectron: case AbilityId::Assaultron: case AbilityId::SentryBot: case AbilityId::GroundPound:
+        case AbilityId::RadPulse:
         case AbilityId::Whirlwind:
             return 0;
         default: break;
@@ -1619,6 +1729,7 @@ void Skirmish::step() {
             }
             c.hasteSeconds = std::max(0.0f, c.hasteSeconds - kTick);
             c.markedSeconds = std::max(0.0f, c.markedSeconds - kTick);
+            c.scannedSeconds = std::max(0.0f, c.scannedSeconds - kTick);
             if (c.lifeSeconds > 0 && (c.lifeSeconds -= kTick) <= 0) {
                 say(c.name + " runs dry and shuts down");
                 c.tile = -1;
