@@ -1,6 +1,7 @@
 #include "maprender.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cctype>
 #include <climits>
@@ -174,11 +175,13 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
         for (int y = 0; y < FalloutMap::kSquareSize; ++y)
             for (int x = FalloutMap::kSquareSize - 1; x >= 0; --x) {
                 const MapSquare& s = squares[y * FalloutMap::kSquareSize + x];
-                if (roof && !opt.hiddenRoofs.empty() && opt.hiddenRoofs[size_t(y) * FalloutMap::kSquareSize + x])
-                    continue;
+                const bool hidden =
+                    roof && !opt.hiddenRoofs.empty() && opt.hiddenRoofs[size_t(y) * FalloutMap::kSquareSize + x];
+                if (hidden && opt.hiddenRoofAlpha <= 0) continue;
                 const Frm* f = tileArt(roof ? s.roof : s.floor);
                 if (!f) continue;
                 Sprite sp{roof ? roofToScreen(x, y) : floorToScreen(x, y), &f->directions[0][0]};
+                if (hidden) sp.alpha = std::min(128, opt.hiddenRoofAlpha);
                 if (opt.light) {
                     sp.light = opt.light->ambient;
                     sp.floor = !roof;
@@ -256,7 +259,13 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
     // The egg mask: interface art 2, its bottom centre on the player's hex.
     const FrmFrame* eggFrame = nullptr;
     ScreenPos eggPos{};
-    if (opt.eggTile >= 0) {
+    // The see-through circle's middle: the player's body, about 30 pixels above his hex's centre.
+    ScreenPos seeMid{};
+    if (opt.eggTile >= 0 && opt.seeThroughRadius > 0) {
+        seeMid = grid.centerOnScreen(grid.posOf(opt.eggTile));
+        seeMid.y -= 30;
+    }
+    if (opt.eggTile >= 0 && opt.seeThroughRadius <= 0) {
         std::vector<uint8_t> b;
         if (intrface_.empty() && master_->read("ART\\INTRFACE\\INTRFACE.LST", &b)) intrface_ = parseList(b);
         const Frm* egg = intrface_.size() > 2 ? load(master_, "ART\\INTRFACE\\" + upper(intrface_[2])) : nullptr;
@@ -291,7 +300,16 @@ Image MapRenderer::render(const FalloutMap& map, const MapContents& contents, in
                     const int ex = s.pos.x + i - eggPos.x, ey = s.pos.y + j - eggPos.y;
                     if (ex >= 0 && ey >= 0 && ex < eggFrame->width && ey < eggFrame->height)
                         m = std::min(128, int(eggFrame->pixels[size_t(ey) * eggFrame->width + ex]));
+                } else if (s.egg && opt.seeThroughRadius > 0) {
+                    // The soft circle: faded at its middle half, easing back to solid at its edge.
+                    const float dx = float(s.pos.x + i - seeMid.x), dy = float(s.pos.y + j - seeMid.y);
+                    const float d = std::sqrt(dx * dx + dy * dy) / float(opt.seeThroughRadius);
+                    if (d < 1.0f) {
+                        const float k = d <= 0.5f ? 0.0f : (d - 0.5f) / 0.5f;
+                        m = std::max(1, int(opt.seeThroughAlpha + (128 - opt.seeThroughAlpha) * k));
+                    }
                 }
+                if (s.alpha < 128) m = m ? m * s.alpha / 128 : std::max(1, s.alpha);
                 if (m == 0) {
                     o[0] = lit.r;
                     o[1] = lit.g;

@@ -3,12 +3,15 @@
 //        [player tile: stands the Vault Dweller there and hides the roof over him, as the game does]
 //        [WxH: draw only a game-sized window centred on the player, or "full"]
 //        [ambient light 0..65536: lights the map with its lamps and fires; 16384 is night]
+//        [see-through: "egg" (Fallout's), or a radius for Canaveral's soft circle; then a roof strength 0..128 for
+//        the roof over him partway through fading]
 #include "../src/level.h"
 #include "../src/maprender.h"
 #include "../src/roofs.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 using namespace canaveral;
 
@@ -40,6 +43,8 @@ int main(int argc, char** argv) {
         const int tile = std::atoi(argv[6]);
         opt.hiddenRoofs = hiddenRoofs(map, elevation, tile);
         opt.eggTile = tile;
+        if (argc > 9 && std::string(argv[9]) != "egg") opt.seeThroughRadius = std::atoi(argv[9]);
+        if (argc > 10) opt.hiddenRoofAlpha = std::atoi(argv[10]);
         opt.protos = &kinds;
         // The player: the Vault Dweller's art from the critter list.
         std::vector<uint8_t> lst;

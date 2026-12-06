@@ -31,6 +31,14 @@ struct RenderOptions {
     // Fallout's see-through "egg": walls and scenery between the camera and the player at this tile fade inside an
     // egg-shaped area around him. -1: off.
     int eggTile = -1;
+    // Canaveral's see-through in place of the egg (the owner's Diablo II style, as on Tactics maps): with a radius,
+    // walls and scenery that would hide the player fade inside a soft circle round his middle instead, to
+    // `seeThroughAlpha` (out of 128) at its middle half and back to solid at its edge. 0: Fallout's egg.
+    int seeThroughRadius = 0;
+    int seeThroughAlpha = 40;
+    // Hidden roofs (hiddenRoofs) drawn at this strength out of 128 instead of not at all, so the engine can fade them
+    // in and out over a few frames. 0: gone, as Fallout hides them.
+    int hiddenRoofAlpha = 0;
     ProtoKinds* protos = nullptr;  // needed for the egg (walls' and scenery's extended flags)
     // A game-sized view: when width and height are set, only this screen rectangle (HexGrid frame) is drawn, into an
     // image of exactly that size, as the game draws its window. Otherwise the whole elevation is drawn.
@@ -82,7 +90,8 @@ private:
         bool egg = false;  // drawn through the egg mask
         int light = 65536;  // 0..65536
         bool floor = false;  // lit per pixel from the hex under it
-        const uint8_t* remap = nullptr;  // the object's colour remap (MapObject::remap)
+        const uint8_t* remap = nullptr;
+        int alpha = 128;  // out of 128 (a fading roof)  // the object's colour remap (MapObject::remap)
     };
     const Frm* tileArt(int id);
     const Frm* load(DatArchive* dat, const std::string& path);
