@@ -300,6 +300,123 @@ void Skirmish::afflict(int victim, int damage, float seconds) {
     v.dotSeconds = std::max(seconds, v.dotSeconds);
 }
 
+AbilityId Skirmish::chooseAbility(int i) const {
+    const Critter& me = critters_[size_t(i)];
+    if (me.abilities.empty() || me.target < 0) return AbilityId::Count;
+    HexGrid g;
+    const Critter& t = critters_[size_t(me.target)];
+    auto has = [&](AbilityId a) {
+        return std::find(me.abilities.begin(), me.abilities.end(), a) != me.abilities.end() &&
+               me.ap >= ability(a).apCost;
+    };
+    // Foes in reach, and those near the target.
+    int inReach = 0, nearTarget = 0;
+    for (size_t k = 0; k < critters_.size(); ++k) {
+        const Critter& o = critters_[k];
+        if (int(k) == i || !o.fighting() || !factions_.hostile(me.faction, o.faction)) continue;
+        if (g.distance(g.posOf(me.tile), g.posOf(o.tile)) <= me.weapon.range) ++inReach;
+        if (int(k) != me.target && g.distance(g.posOf(t.tile), g.posOf(o.tile)) <= 4) ++nearTarget;
+    }
+    if (inReach >= 3 && has(AbilityId::FanTheHammer)) return AbilityId::FanTheHammer;
+    if (nearTarget >= 1 && has(AbilityId::Ricochet)) return AbilityId::Ricochet;
+    if (nearTarget >= 1 && has(AbilityId::PenetratingRound)) return AbilityId::PenetratingRound;
+    if (t.slowSeconds <= 0 && t.hitPoints * 2 > t.maxHitPoints && t.maxHitPoints > me.maxHitPoints / 2 &&
+        has(AbilityId::Kneecap))
+        return AbilityId::Kneecap;
+    if (has(AbilityId::BurstFire)) return AbilityId::BurstFire;
+    if (has(AbilityId::AimedShot)) return AbilityId::AimedShot;
+    return AbilityId::Count;
+}
+
+bool Skirmish::useAbility(int i, AbilityId id, int target) {
+    Critter& me = critters_[size_t(i)];
+    if (target < 0 || std::find(me.abilities.begin(), me.abilities.end(), id) == me.abilities.end()) return false;
+    const Ability& a = ability(id);
+    if (me.ap < a.apCost) return false;
+    // A gun's abilities need a gun in hand.
+    if (a.line == SkillLine::Guns && (me.weapon.skill != Skill::SmallGuns || !me.weapon.ranged)) return false;
+    HexGrid g;
+    const int bonus = abilityBonusPercent(a, me.linePercent[size_t(a.line)]);
+    auto shoot = [&](int t, int damagePercent, int arPercent, int timePercent) {
+        abilityDamage_ = damagePercent * (100 + bonus) / 100;
+        abilityAr_ = arPercent;
+        abilityTime_ = timePercent;
+        if (critters_[size_t(t)].fighting()) attack(i, t);
+        abilityDamage_ = 100, abilityAr_ = 0, abilityTime_ = 100;
+    };
+    auto hostileFoes = [&](auto pred) {
+        std::vector<int> out;
+        for (size_t k = 0; k < critters_.size(); ++k) {
+            const Critter& o = critters_[k];
+            if (int(k) != i && o.fighting() && factions_.hostile(me.faction, o.faction) && pred(int(k), o))
+                out.push_back(int(k));
+        }
+        return out;
+    };
+    me.ap -= float(a.apCost);
+    say(me.name + " uses " + a.name);
+    const int tt = critters_[size_t(target)].tile;
+    switch (id) {
+        case AbilityId::AimedShot: shoot(target, 200, 50, 150); break;
+        case AbilityId::BurstFire:
+            for (int k = 0; k < 3; ++k) shoot(target, 60, 0, k == 2 ? 100 : 0);
+            break;
+        case AbilityId::PenetratingRound: {
+            shoot(target, 100, 0, 100);
+            // Everyone behind the target in the line of fire, out to the weapon's reach.
+            const HexDir d = g.direction(g.posOf(me.tile), g.posOf(tt));
+            HexPos p = g.posOf(tt);
+            const int left = std::max(0, me.weapon.range - g.distance(g.posOf(me.tile), p));
+            for (int k = 0; k < left; ++k) {
+                p = g.neighbor(p, d);
+                if (!g.contains(p)) break;
+                for (int o : hostileFoes([&](int, const Critter& c) { return c.tile == g.tileOf(p); }))
+                    shoot(o, 100, 0, 0);
+            }
+            break;
+        }
+        case AbilityId::Kneecap:
+            shoot(target, 100, 0, 100);
+            critters_[size_t(target)].slowSeconds = std::max(critters_[size_t(target)].slowSeconds, 4.0f);
+            break;
+        case AbilityId::FanTheHammer: {
+            std::vector<int> foes = hostileFoes([&](int, const Critter& c) {
+                return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= me.weapon.range;
+            });
+            std::sort(foes.begin(), foes.end(), [&](int x, int y) {
+                return g.distance(g.posOf(me.tile), g.posOf(critters_[size_t(x)].tile)) <
+                       g.distance(g.posOf(me.tile), g.posOf(critters_[size_t(y)].tile));
+            });
+            if (foes.size() > 5) foes.resize(5);
+            for (size_t k = 0; k < foes.size(); ++k) shoot(foes[k], 75, 0, k + 1 == foes.size() ? 120 : 0);
+            break;
+        }
+        case AbilityId::Ricochet: {
+            shoot(target, 100, 0, 100);
+            int from = tt, hops = 0;
+            std::vector<int> hit{target};
+            while (hops < 2) {
+                int best = -1, bestD = 5;
+                for (int o : hostileFoes([&](int k, const Critter&) {
+                         return std::find(hit.begin(), hit.end(), k) == hit.end();
+                     })) {
+                    const int dd = g.distance(g.posOf(from), g.posOf(critters_[size_t(o)].tile));
+                    if (dd < bestD) bestD = dd, best = o;
+                }
+                if (best < 0) break;
+                shoot(best, 70, 0, 0);
+                hit.push_back(best);
+                from = critters_[size_t(best)].tile;
+                ++hops;
+            }
+            break;
+        }
+        case AbilityId::DeadEye: me.deadEye = !me.deadEye; me.ap += float(a.apCost); break;  // drained per second
+        default: break;
+    }
+    return true;
+}
+
 void Skirmish::attack(int i, int t) {
     Critter& me = critters_[i];
     Critter& o = critters_[t];
@@ -316,7 +433,7 @@ void Skirmish::attack(int i, int t) {
     int targetAc = std::max(0, o.armorClass + o.mods.armorClass);
     if (o.hitPoints * 5 <= o.maxHitPoints) targetAc += o.gear[P::Unyielding];
     a.targetArmorClass = wl[P::IgnoreDefense] ? 0 : targetAc;
-    const int arPercent = wl[P::AttackRating] - (wl[P::Violent] ? 25 : 0);
+    const int arPercent = wl[P::AttackRating] - (wl[P::Violent] ? 25 : 0) + abilityAr_ + (me.deadEye ? 40 : 0);
     a.weaponAccuracy = arPercent / 5;  // Fallout's rules: a loot weapon's accuracy
     if (light_) a.light = light_->at(o.tile);
     me.facing = g.direction(g.posOf(me.tile), g.posOf(o.tile));
@@ -326,6 +443,7 @@ void Skirmish::attack(int i, int t) {
     // Speed from what is worn (Powered armour, a wielder's bonus); slowed critters attack at half speed.
     if (me.gear[P::AttackSpeed]) me.cooldown /= std::max(0.25f, 1.0f + me.gear[P::AttackSpeed] / 100.0f);
     if (me.slowSeconds > 0) me.cooldown *= 1.5f;
+    me.cooldown = me.cooldown * abilityTime_ / 100.0f;
     const bool monster = balance().rules == Rules::Diablo2 && !me.character;
     if (monster) me.cooldown *= balance().monsterAttackPercent / 100.0f;
     // Diablo II's to-hit (balance.h), or Fallout 2's.
@@ -370,7 +488,8 @@ void Skirmish::attack(int i, int t) {
     if (penetrate) d.resistance = d.resistance * (100 - std::min(100, penetrate)) / 100;
     const bool crit =
         (!monster || balance().monsterCriticals) &&
-        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance + wl[P::CriticalChance],
+        rollPercent(criticalChance(derive(me.special).criticalChance + me.mods.criticalChance + wl[P::CriticalChance] +
+                                       (me.deadEye ? 15 : 0),
                                    BodyPart::Uncalled),
                     rng_);
     if (crit) d.criticalMultiplier = std::max(2, 4 + me.mods.criticalMultiplierHalves) * (wl[P::LuckyCrits] ? 2 : 1);
@@ -395,6 +514,7 @@ void Skirmish::attack(int i, int t) {
            energy(P::PlasmaDamage, DamageType::Plasma) + energy(P::LaserDamage, DamageType::Laser) +
            energy(P::EmpDamage, DamageType::Emp);
     dmg = dmg * me.mods.damagePercent / 100;
+    dmg = dmg * abilityDamage_ / 100;  // the ability in hand (abilities.h)
     if (monster) dmg = std::max(dmg > 0 ? 1 : 0, dmg * balance().monsterDamagePercent / 100);
     dmg = mitigate(t, i, dmg);
     // Crushing blow: a quarter of a monster's remaining life (a tenth of a character's), on top.
@@ -483,7 +603,14 @@ void Skirmish::execute(int i, const AiDecision& d) {
         case AiAction::Attack:
             if (me.cooldown <= 0 && me.target >= 0) {
                 const int dist = g.distance(g.posOf(me.tile), g.posOf(critters_[me.target].tile));
-                if (dist <= me.weapon.range) attack(i, me.target);
+                if (dist <= me.weapon.range) {
+                    // Dead Eye on when there's AP to spare, off when it runs low.
+                    const bool hasDeadEye = std::find(me.abilities.begin(), me.abilities.end(), AbilityId::DeadEye) !=
+                                            me.abilities.end();
+                    if (hasDeadEye && !me.deadEye && me.ap > me.maxAp * 0.6f) useAbility(i, AbilityId::DeadEye, me.target);
+                    const AbilityId use = chooseAbility(i);
+                    if (use == AbilityId::Count || !useAbility(i, use, me.target)) attack(i, me.target);
+                }
                 else stepToward(i, critters_[me.target].tile, false);
             }
             break;
@@ -687,6 +814,14 @@ void Skirmish::step() {
             if (c.dotSeconds > 0) {
                 c.dotSeconds -= kTick;
                 c.regenCarry -= c.dotPerSecond * kTick;
+            }
+            // Action Points as mana: refilling, and drained by a toggle that is on.
+            if (c.maxAp > 0) {
+                c.ap = std::min(float(c.maxAp), c.ap + apPerSecond(c.special) * kTick);
+                if (c.deadEye) {
+                    c.ap -= float(ability(AbilityId::DeadEye).apCost) * kTick;
+                    if (c.ap <= 0) c.ap = 0, c.deadEye = false;
+                }
             }
             if (c.poisonSeconds > 0) {
                 c.poisonSeconds -= kTick;

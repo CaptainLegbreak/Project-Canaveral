@@ -241,6 +241,15 @@ Critter Character::fighting(const ItemLibrary& items) const {
     c.armorClass = d.armorClass;
     for (int k = 0; k < kSkillCount; ++k)
         c.training[size_t(k)] = skills_.value(Skill(k)) - baseSkill(Skill(k), c.special);
+    // The skill lines' abilities and Action Points as mana (abilities.h).
+    {
+        std::array<int, kSkillCount> percent{};
+        for (int k = 0; k < kSkillCount; ++k) percent[size_t(k)] = skill(Skill(k));
+        for (int l = 0; l < int(SkillLine::Count); ++l) c.linePercent[size_t(l)] = skillLinePercent(SkillLine(l), percent);
+        c.abilities = abilitiesFor(percent);
+        c.maxAp = maxActionPoints(c.special);
+        c.ap = float(c.maxAp);
+    }
     c.sneakBonus = c.training[size_t(Skill::Sneak)];
     c.weapon.name = "unarmed";
     c.weapon.maxDamage = std::max(2, 1 + d.meleeDamage);

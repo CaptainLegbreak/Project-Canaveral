@@ -23,6 +23,7 @@ add_library(canaveral_core STATIC
     src/perception.cpp
     src/noise.cpp
     src/stats.cpp
+    src/abilities.cpp
     src/combat.cpp
     src/ai.cpp
     src/factions.cpp
@@ -89,6 +90,9 @@ target_link_libraries(tactics_anims canaveral_core)
 # Combat on a Tactics map with Tactics characters: tactics_fight <Fallout 2> <Tactics core> <mission> <out dir> [s]
 add_executable(tactics_fight tests/tactics_fight.cpp)
 target_link_libraries(tactics_fight canaveral_core)
+add_executable(abilities_test tests/abilities_test.cpp)
+target_link_libraries(abilities_test canaveral_core)
+add_test(NAME abilities COMMAND abilities_test)
 add_executable(monsters_test tests/monsters_test.cpp)
 target_link_libraries(monsters_test canaveral_core)
 add_test(NAME monsters COMMAND monsters_test)
