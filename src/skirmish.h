@@ -75,6 +75,11 @@ struct Critter {
     float healPerSecond = 0, healSeconds = 0, hasteSeconds = 0, adrenalineSeconds = 0, weakSeconds = 0;
     float persuadedSeconds = 0;
     int homeFaction = -1;
+    // Engineering's robots: who built it and which ability it came from, seconds left (a turret's), and an Eyebot's
+    // mark on a foe (seconds left).
+    int summoner = -1;
+    AbilityId summonKind = AbilityId::Count;
+    float lifeSeconds = 0, markedSeconds = 0;
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
@@ -192,6 +197,8 @@ private:
     std::pair<AbilityId, int> chooseSupport(int i) const;
     // The strongest Leadership aura of this kind round `who` (its line percent; 0 when none is in reach).
     int auraOn(int who, bool Critter::*aura) const;
+    // Engineering: builds one of `i`'s robots beside it (replacing an old one of the kind); false with no room.
+    bool summon(int i, AbilityId kind);
     // What the ability in hand adds to the next attack() (percent of attack rating, of damage, of attack time).
     int abilityAr_ = 0, abilityDamage_ = 100, abilityTime_ = 100;
     bool countering_ = false;  // a Counter's blow in progress (no counter to a counter)

@@ -41,6 +41,8 @@ enum class AbilityId {
     FieldDressing, StimBurst, ChemMastery, Purge, Revive, AdrenalineShot,
     // Leadership
     Intimidate, Rally, Inspire, Persuade, Negotiate, CommandersCall,
+    // Engineering
+    DeployTurret, Eyebot, MisterHandy, Protectron, Assaultron, SentryBot, FieldRepair,
     Count
 };
 

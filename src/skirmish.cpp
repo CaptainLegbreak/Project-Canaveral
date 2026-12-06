@@ -16,6 +16,8 @@ Skirmish::Skirmish(const LevelElevation& level, Factions factions, unsigned seed
     : level_(level), factions_(std::move(factions)), rng_(seed) {}
 
 int Skirmish::add(const Critter& c) {
+    // Room ahead, so a robot built mid-fight (Engineering) doesn't move the critters a running action holds.
+    if (critters_.capacity() < 256) critters_.reserve(256);
     critters_.push_back(c);
     if (critters_.back().home < 0) critters_.back().home = c.tile;
     moveTimer_.push_back(0);
@@ -312,6 +314,107 @@ int Skirmish::auraOn(int who, bool Critter::*aura) const {
     return best;
 }
 
+bool Skirmish::summon(int i, AbilityId kind) {
+    HexGrid g;
+    const Critter& me = critters_[size_t(i)];
+    // Room beside the builder.
+    int at = -1;
+    for (int r = 1; r <= 2 && at < 0; ++r)
+        for (int k = 0; k < kHexDirCount && at < 0; ++k) {
+            const HexPos p = g.step(g.posOf(me.tile), static_cast<HexDir>(k), r);
+            if (!g.contains(p)) continue;
+            const int t = g.tileOf(p);
+            if (!(level_.block[size_t(t)] & kBlockMove) && !occupied(t, -1)) at = t;
+        }
+    if (at < 0) return false;
+    // One of each robot (two turrets): the oldest of the kind breaks down.
+    int count = 0, oldest = -1;
+    for (size_t k = 0; k < critters_.size(); ++k) {
+        const Critter& c = critters_[k];
+        if (c.summoner == i && c.summonKind == kind && c.fighting()) {
+            ++count;
+            if (oldest < 0) oldest = int(k);
+        }
+    }
+    if (count >= (kind == AbilityId::DeployTurret ? 2 : 1)) {
+        critters_[size_t(oldest)].tile = -1;
+        say("  " + critters_[size_t(oldest)].name + " breaks down");
+    }
+    const int lvl = std::max(1, me.level), pct = me.linePercent[size_t(SkillLine::Engineering)];
+    const int bonus = abilityBonusPercent(ability(kind), pct);
+    Critter c;
+    c.faction = me.faction;
+    c.tile = at;
+    c.level = lvl;
+    c.kind = CreatureKind::Robot;
+    c.character = true;  // on the player's side, as a companion
+    c.summoner = i;
+    c.summonKind = kind;
+    c.meter = me.meter;
+    c.packet.fleeAtHealthPercent = 0;
+    c.packet.fleesWhenOutmatched = false;
+    c.packet.leader = i;
+    c.packet.distance = CompanionDistance::StayClose;
+    c.special = me.special;
+    int hp = 40, armour = 10;
+    switch (kind) {
+        case AbilityId::DeployTurret:
+            c.name = "Turret";
+            hp = 30 + 8 * lvl;
+            c.weapon = {"Turret Gun", 5, 12, 10, true, 0.5f, Skill::SmallGuns};
+            c.secondsPerHex = 999;
+            c.packet.distance = CompanionDistance::Stay;
+            c.lifeSeconds = 30.0f + bonus / 2.0f;
+            break;
+        case AbilityId::Eyebot:
+            c.name = "Eyebot";
+            hp = 15 + 3 * lvl;
+            c.weapon = {"Eyebot Laser", 2, 6, 8, true, 1.0f, Skill::EnergyWeapons, DamageType::Laser};
+            c.secondsPerHex = 0.25f;
+            c.packet.preferredRange = 6;
+            break;
+        case AbilityId::MisterHandy:
+            c.name = "Mister Handy";
+            hp = 40 + 8 * lvl;
+            c.weapon = {"Handy Flamer", 6, 14, 2, true, 1.0f, Skill::BigGuns, DamageType::Fire};
+            c.packet.preferredRange = 2;
+            break;
+        case AbilityId::Protectron:
+            c.name = "Protectron";
+            hp = 80 + 15 * lvl;
+            armour = 40;
+            c.weapon = {"Protectron Laser", 4, 10, 6, true, 1.2f, Skill::EnergyWeapons, DamageType::Laser};
+            c.secondsPerHex = 0.6f;
+            c.packet.preferredRange = 4;
+            break;
+        case AbilityId::Assaultron:
+            c.name = "Assaultron";
+            hp = 60 + 10 * lvl;
+            armour = 25;
+            c.weapon = {"Assaultron Claws", 12, 25, 1, false, 0.8f, Skill::Melee};
+            c.secondsPerHex = 0.25f;
+            c.packet.distance = CompanionDistance::Charge;
+            break;
+        default:  // Sentry Bot
+            c.name = "Sentry Bot";
+            hp = 150 + 20 * lvl;
+            armour = 50;
+            c.weapon = {"Sentry Minigun", 8, 14, 10, true, 0.3f, Skill::BigGuns};
+            c.secondsPerHex = 0.5f;
+            c.packet.preferredRange = 6;
+            break;
+    }
+    c.maxHitPoints = c.hitPoints = hp * (100 + 2 * bonus) / 100;
+    c.weapon.minDamage = c.weapon.minDamage * (100 + bonus) / 100;
+    c.weapon.maxDamage = c.weapon.maxDamage * (100 + bonus) / 100;
+    c.armorClass = armour + lvl;
+    c.training[size_t(c.weapon.skill)] = 50 + pct / 2;
+    c.resistance[size_t(DamageType::Normal)] = armour / 2;
+    say("  " + me.name + " builds a " + c.name);
+    add(c);
+    return true;
+}
+
 std::pair<AbilityId, int> Skirmish::chooseSupport(int i) const {
     const Critter& me = critters_[size_t(i)];
     const std::pair<AbilityId, int> none{AbilityId::Count, -1};
@@ -347,6 +450,20 @@ std::pair<AbilityId, int> Skirmish::chooseSupport(int i) const {
     if (worst >= 0 && worstLife < 0.5f && has(AbilityId::FieldDressing)) return {AbilityId::FieldDressing, worst};
     if (afflicted >= 1 && has(AbilityId::Purge)) return {AbilityId::Purge, i};
     if (foesNear == 0) return none;
+    // Engineering: the robots that aren't out yet, the biggest first; a mend when they're hurt.
+    int robotHurt = 0, turrets = 0;
+    std::array<bool, size_t(AbilityId::Count)> out{};
+    for (const Critter& c : critters_)
+        if (c.summoner == i && c.fighting()) {
+            out[size_t(c.summonKind)] = true;
+            turrets += c.summonKind == AbilityId::DeployTurret;
+            robotHurt += c.hitPoints * 2 < c.maxHitPoints;
+        }
+    if (robotHurt >= 1 && has(AbilityId::FieldRepair)) return {AbilityId::FieldRepair, i};
+    for (AbilityId k : {AbilityId::SentryBot, AbilityId::Assaultron, AbilityId::Protectron, AbilityId::MisterHandy,
+                        AbilityId::Eyebot})
+        if (!out[size_t(k)] && has(k)) return {k, i};
+    if (turrets < 2 && has(AbilityId::DeployTurret)) return {AbilityId::DeployTurret, i};
     if (me.ap > me.maxAp * 0.6f && has(AbilityId::Rally) && !me.rally && auraOn(i, &Critter::rally) == 0)
         return {AbilityId::Rally, i};
     if (me.ap > me.maxAp * 0.6f && has(AbilityId::Inspire) && !me.inspire && auraOn(i, &Critter::inspire) == 0)
@@ -881,6 +998,25 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
                 c.hasteSeconds = std::max(c.hasteSeconds, 8.0f);
             }
             break;
+        case AbilityId::DeployTurret:
+        case AbilityId::Eyebot:
+        case AbilityId::MisterHandy:
+        case AbilityId::Protectron:
+        case AbilityId::Assaultron:
+        case AbilityId::SentryBot:
+            if (!summon(i, id)) {
+                critters_[size_t(i)].ap += float(a.apCost);
+                return false;
+            }
+            critters_[size_t(i)].cooldown = 1.0f;
+            return true;  // `me` may have moved with the new critter
+        case AbilityId::FieldRepair:
+            for (Critter& c : critters_)
+                if (c.summoner == i && c.fighting() && g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 6)
+                    c.hitPoints = std::min(c.maxHitPoints, c.hitPoints + c.maxHitPoints / 2);
+            me.hitPoints = std::min(me.maxHitPoints, me.hitPoints + me.maxHitPoints / 10);
+            me.cooldown = 1.0f;
+            break;
         case AbilityId::GroundPound:
             for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
                 strikeWith(o, 100, 0, o == target ? 130 : 0, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
@@ -976,6 +1112,8 @@ void Skirmish::attack(int i, int t) {
         edPercent += wl[P::Furious] * me.furiousStacks;
     }
     if (wl[P::Executioners] && o.hitPoints * 3 < o.maxHitPoints) edPercent += wl[P::Executioners];
+    if (me.summonKind == AbilityId::Eyebot) o.markedSeconds = 5.0f;  // the Eyebot's mark
+    if (o.markedSeconds > 0) edPercent += 25;
     if (me.adrenalineSeconds > 0) edPercent += 50;
     if (me.weakSeconds > 0) edPercent -= 30;
     if (const int r = auraOn(i, &Critter::rally)) edPercent += 20 + r / 10;  // Rally
@@ -1388,6 +1526,19 @@ void Skirmish::step() {
                 if (c.healSeconds <= 0) c.healPerSecond = 0;
             }
             c.hasteSeconds = std::max(0.0f, c.hasteSeconds - kTick);
+            c.markedSeconds = std::max(0.0f, c.markedSeconds - kTick);
+            if (c.lifeSeconds > 0 && (c.lifeSeconds -= kTick) <= 0) {
+                say(c.name + " runs dry and shuts down");
+                c.tile = -1;
+                continue;
+            }
+            // Mister Handy mends its builder while near.
+            if (c.summonKind == AbilityId::MisterHandy && c.fighting() && c.summoner >= 0) {
+                Critter& o = critters_[size_t(c.summoner)];
+                HexGrid g;
+                if (o.fighting() && g.distance(g.posOf(o.tile), g.posOf(c.tile)) <= 3)
+                    o.regenCarry += (1.0f + c.level / 10.0f) * kTick;
+            }
             c.weakSeconds = std::max(0.0f, c.weakSeconds - kTick);
             if (c.adrenalineSeconds > 0 && (c.adrenalineSeconds -= kTick) <= 0) c.adrenalineSeconds = 0, c.weakSeconds = 5.0f;
             if (c.persuadedSeconds > 0 && (c.persuadedSeconds -= kTick) <= 0) {

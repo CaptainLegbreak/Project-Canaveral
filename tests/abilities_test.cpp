@@ -374,6 +374,47 @@ int main() {
         CHECK(s.critters()[2].faction != s.critters()[0].faction && logHas(s, "turns back"));
         CHECK(negotiateCapsPercent(100) == 100 && negotiateCapsPercent(200) == 175);
     }
+    // Engineering: robots built beside you, one of each (two turrets), fighting for you; the AI builds them.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 25);
+        Critter eng = specialist(at(100, 100), Skill::Repair, SkillLine::Engineering,
+                                 {"Pistol", 5, 10, 8, true, 1.0f, Skill::SmallGuns});
+        eng.faction = f.find("Player");
+        s.add(eng);
+        crowd(s, f, 3, 200);
+        CHECK(s.useAbility(0, AbilityId::DeployTurret, 0) && s.critters().size() == 5);
+        CHECK(s.critters()[4].name == "Turret" && s.critters()[4].summoner == 0 &&
+              s.critters()[4].faction == s.critters()[0].faction);
+        s.critter(0).ap = 50;
+        s.useAbility(0, AbilityId::DeployTurret, 0);
+        s.critter(0).ap = 50;
+        s.useAbility(0, AbilityId::DeployTurret, 0);  // a third: the first breaks down
+        CHECK(s.critters()[4].escaped() && logHas(s, "breaks down"));
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::SentryBot, 0) && s.critters().back().name == "Sentry Bot");
+        s.critter(0).ap = 50;
+        s.critter(size_t(s.critters().size() - 1)).hitPoints = 10;
+        CHECK(s.useAbility(0, AbilityId::FieldRepair, 0) && s.critters().back().hitPoints > 10);
+        // They fight: the raiders go down without the builder firing (it hides behind its robots).
+        s.critter(0).weapon.range = 0;
+        s.run(30.0f);
+        int down = 0;
+        for (size_t k = 1; k <= 3; ++k) down += !s.critters()[k].alive();
+        std::printf("abilities: robots bring down %d of 3 raiders in 30 s\n", down);
+        CHECK(down >= 2);
+    }
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 27);
+        Critter eng = specialist(at(100, 100), Skill::Repair, SkillLine::Engineering,
+                                 {"Pistol", 5, 10, 8, true, 1.0f, Skill::SmallGuns});
+        eng.faction = f.find("Player");
+        s.add(eng);
+        crowd(s, f, 2, 200);
+        s.run(3.0f);
+        CHECK(logHas(s, "builds a"));
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;

@@ -132,6 +132,20 @@ const std::vector<Ability>& abilityList() {
          "Foes drop more caps, and merchants pay better (Find Gold).", true},
         {AbilityId::CommandersCall, "Commander's Call", SkillLine::Leadership, 200, 14, false,
          "Every companion within six hexes acts at once and moves and strikes faster for eight seconds (Battle Command)."},
+        {AbilityId::DeployTurret, "Deploy Turret", SkillLine::Engineering, 25, 8, false,
+         "A machine-gun turret beside you for thirty seconds; two at most (the Assassin's sentries)."},
+        {AbilityId::Eyebot, "Eyebot", SkillLine::Engineering, 50, 8, false,
+         "A floating scout whose laser marks foes: a marked foe takes a quarter more from everyone (Raven)."},
+        {AbilityId::MisterHandy, "Mister Handy", SkillLine::Engineering, 75, 12, false,
+         "A companion robot with a flamer that mends you while it is near (Raise Skeleton)."},
+        {AbilityId::Protectron, "Protectron", SkillLine::Engineering, 100, 15, false,
+         "A slow, heavily armoured robot with a laser that draws foes (Clay Golem)."},
+        {AbilityId::Assaultron, "Assaultron", SkillLine::Engineering, 150, 18, false,
+         "A fast robot that tears into foes with its claws (Iron Golem)."},
+        {AbilityId::SentryBot, "Sentry Bot", SkillLine::Engineering, 175, 22, false,
+         "A war machine with a minigun (Fire Golem)."},
+        {AbilityId::FieldRepair, "Field Repair", SkillLine::Engineering, 200, 10, false,
+         "Your robots within six hexes mended by half their life, and you by a tenth (Golem Mastery)."},
     };
     return kList;
 }
