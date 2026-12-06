@@ -1,7 +1,7 @@
 # Project Canaveral: Fallout Canaveral's own engine code (Fallout's hex grid and file
 # formats, Tactics sprites, occluders). Builds on its own on any platform, with its tests.
 cmake_minimum_required(VERSION 3.16)
-project(canaveral_core CXX)
+project(canaveral_core C CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -50,6 +50,8 @@ add_library(canaveral_core STATIC
     src/scriptvm.cpp
     src/dialogue.cpp
     src/scriptworld.cpp
+    src/mpq.cpp
+    src/blast.c
 )
 find_package(ZLIB REQUIRED)
 target_link_libraries(canaveral_core PUBLIC ZLIB::ZLIB)
@@ -205,6 +207,9 @@ target_link_libraries(world_fight canaveral_core)
 # A conversation that turns into a fight on a living map: talk_fight <Fallout folder> <MAP> <out dir> [weapon]
 add_executable(talk_fight tests/talk_fight.cpp)
 target_link_libraries(talk_fight canaveral_core)
+
+add_executable(d2ui_dump tests/d2ui_dump.cpp)
+target_link_libraries(d2ui_dump canaveral_core)
 
 # The playable prototype (play/play.cpp): built when SDL2 is found.
 find_package(SDL2 QUIET)

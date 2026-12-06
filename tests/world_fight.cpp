@@ -613,7 +613,7 @@ int main(int argc, char** argv) {
                 const int count = int(art->directions[o.rotation].size());
                 const int fps = art->fps > 0 ? art->fps : 10;
                 int frame = int(c.animationTime * fps);
-                frame = c.animation == 1 ? frame % std::max(1, count) : std::min(frame, count - 1);
+                frame = c.animation == 0 ? 0 : c.animation == 1 ? frame % std::max(1, count) : std::min(frame, count - 1);
                 o.frame = frame;
             }
             if (c.stepLeft > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {

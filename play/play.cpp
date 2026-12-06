@@ -32,12 +32,13 @@
 #include "roofs.h"
 #include "treasure.h"
 #include "worldmap.h"
+#include "d2ui.h"
 
 using namespace canaveral;
 
 namespace {
 
-constexpr int kW = 640, kH = 480, kViewH = 400;
+constexpr int kW = 800, kH = 600, kViewH = 600;  // Diablo II's 800 x 600; the world fills it, the panels lie over it
 
 std::unique_ptr<DatArchive> openEither(const std::string& dir, const char* a, const char* b) {
     auto d = DatArchive::open(dir + "/" + a);
@@ -144,12 +145,19 @@ struct Game {
     std::deque<std::pair<float, std::string>> messages;  // what happened, newest last
     size_t logSeen = 0;
     int selected = 0;  // ability index into the hero's list
-    bool gearOpen = false, paused = false, helpOpen = true;
+    bool gearOpen = false, paused = false, helpOpen = true, charOpen = false, skillsOpen = false;
+    D2Ui ui;
+    std::vector<std::string> invenList;          // ART\INVEN\INVEN.LST
+    std::map<int, std::unique_ptr<Frm>> invArt;  // inventory art by its list index
+    struct Label { int x, y, w, h, tile; };
+    std::vector<Label> labels;                   // drops' names on screen, clickable
+    Uint32 now = 0;
     int kills = 0, encountersWon = 0;
     ScreenPos cam{};
+    float subTick = 0;  // seconds since the last simulation tick, to draw walkers smoothly between ticks
 
     void say(const std::string& s) {
-        messages.push_back({0.0f, s});
+        messages.push_back({float(SDL_GetTicks()) / 1000.0f, s});
         while (messages.size() > 6) messages.pop_front();
         std::printf("%s\n", s.c_str());
     }
@@ -482,9 +490,15 @@ struct Game {
         Skirmish& s = *enc->fight;
         HexGrid g;
         const Critter& me = s.critters()[0];
-        const ScreenPos hp = g.centerOnScreen(g.posOf(me.tile));
-        cam.x += (hp.x - cam.x) / 4;
-        cam.y += (hp.y - cam.y) / 4;
+        // The camera is locked on the hero where he is drawn, between hexes as he walks (Diablo's camera).
+        ScreenPos hp = g.centerOnScreen(g.posOf(me.tile));
+        if (me.stepLeft - subTick > 0 && me.fromTile >= 0 && me.secondsPerHex > 0) {
+            const ScreenPos a = g.centerOnScreen(g.posOf(me.fromTile));
+            const float k = (me.stepLeft - subTick) / me.secondsPerHex;
+            hp.x += int((a.x - hp.x) * k);
+            hp.y += int((a.y - hp.y) * k);
+        }
+        cam = hp;
         auto& objs = enc->scene.objects[size_t(enc->elevation)];
         objs.resize(enc->sceneBase);
         for (const GroundItem& gi : s.ground()) {
@@ -518,12 +532,14 @@ struct Game {
                 const int count = int(a->directions[size_t(o.rotation)].size());
                 const int fps = a->fps > 0 ? a->fps : 10;
                 int fr = int(c.animationTime * fps);
-                fr = c.animation == 1 ? fr % std::max(1, count) : std::min(fr, count - 1);
+                // Standing holds its first frame (the rest of a weapon's stand art is Fallout's idle fidget, which
+                // reads as reloading); walking loops; everything else plays once.
+                fr = c.animation == 0 ? 0 : c.animation == 1 ? fr % std::max(1, count) : std::min(fr, count - 1);
                 o.frame = fr;
             }
-            if (c.stepLeft > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {
+            if (c.stepLeft - subTick > 0 && c.fromTile >= 0 && c.secondsPerHex > 0) {
                 const ScreenPos a = g.centerOnScreen(g.posOf(c.fromTile)), bb = g.centerOnScreen(g.posOf(c.tile));
-                const float k = c.stepLeft / c.secondsPerHex;
+                const float k = (c.stepLeft - subTick) / c.secondsPerHex;
                 o.x = int((a.x - bb.x) * k);
                 o.y = int((a.y - bb.y) * k);
             }
@@ -539,137 +555,365 @@ struct Game {
         const Image img = renderer->render(enc->map, enc->scene, enc->elevation, opt);
         for (int y = 0; y < std::min(kViewH, img.height); ++y)
             std::copy_n(&img.rgb[size_t(y * img.width) * 3], size_t(std::min(kW, img.width)) * 3, &frame.rgb[size_t(y * kW) * 3]);
-        if (!haveFont) return;
         frame.origin = img.origin;
-        // Names over elites and the critter under the mouse, with a life bar; drops' names in their quality's colour.
-        struct Box { int x, y, w, h; };
-        std::vector<Box> placed;
-        auto stack = [&](int x, int& y, int w, int h) {
-            for (bool moved = true; moved;) {
-                moved = false;
-                for (const Box& b : placed)
-                    if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) y = b.y - h, moved = true;
-            }
-            placed.push_back({x, y, w, h});
-        };
-        for (size_t k = 1; k < s.critters().size(); ++k) {
-            const Critter& c = s.critters()[k];
-            if (!c.alive() || c.escaped() || (!c.elite && int(k) != hover && c.summoner < 0)) continue;
-            const ScreenPos p = g.centerOnScreen(g.posOf(c.tile));
-            std::string label = c.elite == 3 ? "* " + c.name + " *" : c.name;
-            if (c.persuadedSeconds > 0) label += " (persuaded)";
-            const int x = p.x - img.origin.x;
-            int y = p.y - img.origin.y - 78;
-            const int w = font.textWidth(label);
-            stack(x - w / 2, y, w, font.height + 8);
-            const Rgb col = c.summoner >= 0 || c.persuadedSeconds > 0 ? Rgb{120, 230, 120} : kEliteColour[std::clamp(c.elite, 0, 4)];
-            if (y < 0 || y > kViewH - 20) continue;
-            font.draw(frame, x - w / 2, y, label, col);
-            if (int(k) == hover || c.elite) bar(frame, x - 20, y + font.height + 3, 40, 3, float(c.hitPoints) / std::max(1, c.maxHitPoints), {200, 30, 30});
-        }
+        // Drops' names as Diablo II shows them: in their quality's colour on a dark box, stacked when they overlap,
+        // and clickable (walks there to pick up).
+        labels.clear();
         for (const GroundItem& gi : s.ground()) {
             std::string name;
-            Rgb col{210, 210, 210};
+            Rgb col = d2::kWhite;
             if (gi.loot >= 0) {
                 name = drops[size_t(gi.loot)].name;
-                col = kQualityColour[int(drops[size_t(gi.loot)].quality)];
+                col = d2::qualityColour(int(drops[size_t(gi.loot)].quality));
             } else if (const ItemProto* p = items.byPid(gi.pid)) {
                 name = (gi.count > 1 ? std::to_string(gi.count) + " " : "") + p->name;
-                if (gi.pid == treasure.capsPid()) col = {230, 200, 60};
+                if (gi.pid == treasure.capsPid()) col = d2::kGold;
             }
             if (name.empty()) continue;
             const ScreenPos c = g.centerOnScreen(g.posOf(gi.tile));
-            const int w = font.textWidth(name), h = font.height + 3;
+            const int w = ui.width(name) + 8, h = 17;
             const int x = c.x - img.origin.x - w / 2;
-            int y = c.y - img.origin.y - 20;
-            stack(x, y, w, h);
-            if (x >= 0 && y >= 0 && x + w < kW && y < kViewH) font.draw(frame, x, y, name, col);
-        }
-    }
-
-    void drawHud(Image& frame) {
-        fillRect(frame, 0, kViewH, kW, kH - kViewH, {28, 26, 20});
-        fillRect(frame, 0, kViewH, kW, 1, {90, 80, 50});
-        if (!haveFont) return;
-        const Critter& me = enc->fight->critters()[0];
-        // Life and Action Points, Diablo's globes as bars.
-        font.draw(frame, 8, kViewH + 6, "HP " + std::to_string(std::max(0, me.hitPoints)) + "/" + std::to_string(me.maxHitPoints), {230, 90, 90});
-        bar(frame, 8, kViewH + 20, 110, 8, float(me.hitPoints) / std::max(1, me.maxHitPoints), {190, 30, 30});
-        font.draw(frame, 8, kViewH + 34, "AP " + std::to_string(int(me.ap)) + "/" + std::to_string(me.maxAp), {100, 150, 255});
-        bar(frame, 8, kViewH + 48, 110, 8, me.ap / std::max(1, me.maxAp), {40, 80, 220});
-        font.draw(frame, 8, kViewH + 62, "Lv" + std::to_string(pc.level()) + " Stim " + std::to_string(me.stimpaks) + " $" + std::to_string(caps),
-                  {220, 220, 180});
-        // The abilities, the chosen one lit.
-        const auto list = usable(me);
-        const size_t first = size_t(selected / 8) * 8;
-        for (size_t k = first; k < list.size() && k < first + 8; ++k) {
-            const Ability& a = ability(list[k]);
-            const bool on = (list[k] == AbilityId::DeadEye && me.deadEye) || (list[k] == AbilityId::Counter && me.counter) ||
-                            (list[k] == AbilityId::SpinUp && me.spinUp) || (list[k] == AbilityId::Brace && me.braced) ||
-                            (list[k] == AbilityId::Rally && me.rally) || (list[k] == AbilityId::Inspire && me.inspire);
-            const Rgb col = int(k) == selected % std::max<int>(1, int(list.size())) ? Rgb{255, 230, 120}
-                            : me.ap < a.apCost ? Rgb{110, 110, 110} : on ? Rgb{120, 230, 120} : Rgb{200, 200, 200};
-            const int slot = int(k - first), row = slot % 4, colx = 150 + (slot / 4) * 245;
-            if (int(k) == selected) fillRect(frame, colx - 3, kViewH + 5 + row * 18, 240, 16, {70, 60, 30});
-            std::string label = std::to_string(slot + 1) + " " + a.name + "  " + std::to_string(a.apCost) + " AP";
-            if (a.toggle) label += on ? " [on]" : " [off]";
-            font.draw(frame, colx, kViewH + 8 + row * 18, label, col);
-        }
-        if (list.size() > 8) font.draw(frame, 560, kViewH + 66, first ? "Tab: back" : "Tab: more", {150, 150, 150});
-        // The last few things that happened, over the bottom of the view.
-        int y = kViewH - 4 - 13 * int(std::min<size_t>(4, messages.size()));
-        for (size_t k = messages.size() > 4 ? messages.size() - 4 : 0; k < messages.size(); ++k, y += 13)
-            font.draw(frame, 8, y, messages[k].second.substr(0, 100), {220, 220, 170});
-    }
-
-    void drawGear(Image& frame, int mx, int my, int* clicked, bool click) {
-        shadeRect(frame, 40, 30, kW - 80, kViewH - 60, 60);
-        if (!haveFont) return;
-        font.draw(frame, 56, 40, "Gear (click to wield or wear; I closes)", {255, 230, 120});
-        const auto& gear = pc.gear();
-        int y = 60;
-        for (size_t k = 0; k < gear.size() && y < kViewH - 50; ++k) {
-            const LootItem& it = gear[k];
-            const bool worn = int(k) == pc.wieldedGear() || it.armor;
-            std::string line = it.name + " (" + it.base + ")";
-            const bool over = my >= y && my < y + 13 && mx >= 56 && mx < kW - 56;
-            if (over) fillRect(frame, 52, y - 1, kW - 104, 13, {60, 50, 30});
-            font.draw(frame, 56, y, line.substr(0, 70), kQualityColour[int(it.quality)]);
-            (void)worn;
-            if (over && click) *clicked = int(k);
-            y += 13;
-            if (over) {
-                for (const std::string& d : it.describe()) {
-                    font.draw(frame, 76, y, d.substr(0, 70), {110, 110, 255});
-                    y += 12;
-                }
+            int y = c.y - img.origin.y - 26;
+            for (bool moved = true; moved;) {
+                moved = false;
+                for (const Label& b : labels)
+                    if (x < b.x + b.w && b.x < x + w && y < b.y + b.h && b.y < y + h) y = b.y - h - 1, moved = true;
             }
+            labels.push_back({x, y, w, h, gi.tile});
+            if (x < 0 || y < 0 || x + w >= kW || y + h >= kH - 100) continue;
+            ui.shade(frame, x, y, w, h, 60);
+            ui.text(frame, x + 4, y, name, col);
         }
-        if (gear.empty()) font.draw(frame, 56, 60, "Nothing yet: kill things.", {200, 200, 200});
+        // Robots and persuaded monsters: a green name over them, as Diablo II marks a summon.
+        for (size_t k = 1; k < s.critters().size(); ++k) {
+            const Critter& c = s.critters()[k];
+            if (!c.alive() || c.escaped() || (c.summoner < 0 && c.persuadedSeconds <= 0)) continue;
+            const ScreenPos p = g.centerOnScreen(g.posOf(c.tile));
+            ui.centred(frame, p.x - img.origin.x, p.y - img.origin.y - 90, c.name, d2::kGreen, true);
+        }
+        // The monster under the cursor: its name and life at the top of the screen.
+        if (hover >= 0) {
+            const Critter& c = s.critters()[size_t(hover)];
+            static const Rgb kElite[] = {d2::kWhite, d2::kBlue, d2::kGold, d2::kOrange, d2::kRed};
+            const Rgb col = c.summoner >= 0 ? d2::kGreen : kElite[std::clamp(c.elite, 0, 4)];
+            const int w = std::max(140, ui.width(c.name) + 20), x = kW / 2 - w / 2, y = 6;
+            ui.shade(frame, x, y, w, 20, 60);
+            ui.fill(frame, x, y, int(w * std::clamp(float(c.hitPoints) / std::max(1, c.maxHitPoints), 0.0f, 1.0f)), 20, {110, 0, 0});
+            ui.centred(frame, kW / 2, y + 2, c.name, col);
+            std::string sub;
+            if (c.elite == 1) sub = "Champion";
+            if (c.elite == 2) sub = "Unique";
+            if (c.elite == 3) sub = "Legendary";
+            if (c.elite == 4) sub = "Uber";
+            if (c.immunity >= 0) sub += std::string(sub.empty() ? "" : ", ") + "Immune to " + damageTypeName(DamageType(c.immunity));
+            if (!sub.empty()) ui.centred(frame, kW / 2, y + 22, sub, d2::kWhite, true);
+        }
+    }
+
+    // ---- Diablo II's interface ----
+
+    const Frm* inventoryArt(int32_t pid) {
+        const ItemProto* p = items.byPid(pid);
+        if (!p || p->inventoryFid < 0) return nullptr;
+        const int index = p->inventoryFid & 0xFFF;
+        auto it = invArt.find(index);
+        if (it != invArt.end()) return it->second.get();
+        std::vector<uint8_t> b;
+        if (invenList.empty() && master->read("ART\\INVEN\\INVEN.LST", &b)) invenList = parseList(b);
+        std::unique_ptr<Frm> f;
+        if (index < int(invenList.size())) {
+            std::string name = invenList[size_t(index)];
+            for (char& ch : name) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            auto fr = std::make_unique<Frm>();
+            if (master->read("ART\\INVEN\\" + name, &b) && parseFrm(b, fr.get()) && !fr->directions[0].empty()) f = std::move(fr);
+        }
+        const Frm* out = f.get();
+        invArt[index] = std::move(f);
+        return out;
+    }
+
+    // An item's Fallout picture fitted into a box (turned upright when the box is tall and the picture wide, as Diablo
+    // II stands its weapons), in its unique's finish when it has one.
+    void drawItem(Image& img, int32_t pid, const LootItem* loot, int bx, int by, int bw, int bh) {
+        const Frm* f = inventoryArt(pid);
+        if (!f) return;
+        const FrmFrame& fr = f->directions[0][0];
+        const bool turn = bh > bw && fr.width > fr.height;
+        const int sw = turn ? fr.height : fr.width, sh = turn ? fr.width : fr.height;
+        const float scale = std::min({1.0f, float(bw - 4) / sw, float(bh - 4) / sh});
+        const int dw = std::max(1, int(sw * scale)), dh = std::max(1, int(sh * scale));
+        const int ox = bx + (bw - dw) / 2, oy = by + (bh - dh) / 2;
+        const uint8_t* remap = nullptr;
+        if (loot) {
+            Finish fin = visibleFinish(finishFor(*loot), fr, renderer->palette());
+            if (fin != Finish::None) remap = finishRemaps[size_t(fin)].data();
+        }
+        const auto& pal = renderer->palette();
+        for (int y = 0; y < dh; ++y)
+            for (int x = 0; x < dw; ++x) {
+                const int tx = ox + x, ty = oy + y;
+                if (tx < 0 || ty < 0 || tx >= img.width || ty >= img.height) continue;
+                // Nearest source pixel (turned: the picture's x runs down the box).
+                int sx = int(x / scale), sy = int(y / scale);
+                int px, py;
+                if (turn) px = fr.width - 1 - std::min(fr.width - 1, sy), py = std::min(fr.height - 1, sx);
+                else px = std::min(fr.width - 1, sx), py = std::min(fr.height - 1, sy);
+                uint8_t c = fr.pixels[size_t(py * fr.width + px)];
+                if (!c) continue;
+                if (remap) c = remap[c];
+                const Rgb& rgb = pal[c];
+                uint8_t* o = &img.rgb[size_t(ty * img.width + tx) * 3];
+                o[0] = rgb.r, o[1] = rgb.g, o[2] = rgb.b;
+            }
+    }
+
+    std::vector<std::pair<std::string, Rgb>> describe(const LootItem* loot, int32_t pid) const {
+        std::vector<std::pair<std::string, Rgb>> lines;
+        const ItemProto* p = items.byPid(loot ? loot->pid : pid);
+        if (loot) {
+            lines.push_back({loot->name, d2::qualityColour(int(loot->quality))});
+            if (loot->name != loot->base) lines.push_back({loot->base, d2::qualityColour(int(loot->quality))});
+        } else if (p) {
+            lines.push_back({p->name, d2::kWhite});
+        }
+        if (p && p->kind == ItemKind::Weapon)
+            lines.push_back({"Damage: " + std::to_string(p->weapon.minDamage) + " to " + std::to_string(p->weapon.maxDamage), d2::kWhite});
+        if (p && p->kind == ItemKind::Armor) lines.push_back({"Armor Class: " + std::to_string(p->armor.armorClass), d2::kWhite});
+        if (loot) {
+            for (const std::string& d : loot->describe()) lines.push_back({d, d2::kBlue});
+            lines.push_back({"Item Level " + std::to_string(loot->itemLevel), d2::kGrey});
+        }
+        return lines;
+    }
+
+    // The control panel, globes and skill buttons; the belt with stimpaks; the last messages above it.
+    void drawPanel(Image& frame, int mx, int my) {
+        const Critter& me = enc->fight->critters()[0];
+        const auto list = usable(me);
+        const AbilityId right = list.empty() ? AbilityId::Count : list[size_t(selected)];
+        bool on = false;
+        if (!list.empty()) {
+            const AbilityId a = right;
+            on = (a == AbilityId::DeadEye && me.deadEye) || (a == AbilityId::Counter && me.counter) || (a == AbilityId::SpinUp && me.spinUp) ||
+                 (a == AbilityId::Brace && me.braced) || (a == AbilityId::Rally && me.rally) || (a == AbilityId::Inspire && me.inspire);
+        }
+        ui.controlPanel(frame, float(me.hitPoints) / std::max(1, me.maxHitPoints), me.ap / std::max(1, me.maxAp), right, on);
+        // The belt's first slot: stimpaks.
+        if (const ItemProto* st = items.byName("Stimpak"))
+            if (me.stimpaks > 0) {
+                drawItem(frame, st->pid, nullptr, 422, 565, 29, 29);
+                ui.text(frame, 424, 576, std::to_string(me.stimpaks), d2::kWhite, true);
+            }
+        // Hover texts on the globes and buttons, as Diablo II's.
+        if (mx < 110 && my > kH - 100)
+            ui.tooltip(frame, 60, kH - 110, {{"Life: " + std::to_string(std::max(0, me.hitPoints)) + " / " + std::to_string(me.maxHitPoints), d2::kWhite}});
+        if (mx > kW - 110 && my > kH - 100)
+            ui.tooltip(frame, kW - 60, kH - 110, {{"Action Points: " + std::to_string(int(me.ap)) + " / " + std::to_string(me.maxAp), d2::kWhite}});
+        if (mx >= 117 && mx < 165 && my >= kH - 48) ui.tooltip(frame, 141, kH - 52, {{"Attack (left click)", d2::kWhite}});
+        if (mx >= kW - 165 && mx < kW - 117 && my >= kH - 48 && right != AbilityId::Count)
+            ui.tooltip(frame, kW - 141, kH - 52, {{ability(right).name, d2::kWhite}, {"Right click; click here to choose", d2::kGrey}});
+        // The experience line under the panel's middle, as a thin bar.
+        {
+            const Progress& pr = pc.progress();
+            const int from = experienceForLevel(pr.level), to = experienceForLevel(pr.level + 1);
+            const float share = to > from ? float(pr.experience - from) / float(to - from) : 0.0f;
+            ui.fill(frame, kW / 2 - 116, kH - 10, int(232 * std::clamp(share, 0.0f, 1.0f)), 2, {200, 180, 60});
+        }
+        // Messages fade after eight seconds.
+        const float t = float(SDL_GetTicks()) / 1000.0f;
+        // Beside whichever panel is open (Diablo II keeps its messages clear of them).
+        if (charOpen && gearOpen) return;
+        const int mxText = charOpen ? 410 : 16;
+        int y = kH - 120;
+        for (auto it = messages.rbegin(); it != messages.rend() && y > kH - 220; ++it) {
+            if (t - it->first > 8.0f) continue;
+            ui.text(frame, mxText, y, it->second.substr(0, gearOpen || charOpen ? 44 : 90), d2::kWhite);
+            y -= 16;
+        }
+    }
+
+    // The skill choice: the abilities' icons in rows above the right skill button, as Diablo II's.
+    int drawSkillChoice(Image& frame, int mx, int my) {
+        const Critter& me = enc->fight->critters()[0];
+        const auto list = usable(me);
+        int over = -1;
+        for (size_t k = 0; k < list.size(); ++k) {
+            const int x = kW - 165 - int(k % 8) * 48, y = kH - 48 - 48 * (1 + int(k / 8));
+            ui.icon(frame, list[k], x, y, int(k) == selected);
+            if (k < 8) ui.text(frame, x + 2, y + 34, "F" + std::to_string(k + 1), d2::kWhite, true);
+            if (mx >= x && mx < x + 48 && my >= y && my < y + 48) over = int(k);
+        }
+        if (over >= 0) {
+            const Ability& a = ability(list[size_t(over)]);
+            std::vector<std::pair<std::string, Rgb>> tip{{a.name, d2::kGreen}, {skillLineName(a.line), d2::kWhite}};
+            std::string text = a.text, line;
+            for (std::string word; !text.empty();) {  // wrapped at about 46 characters
+                const size_t sp = text.find(' ');
+                word = text.substr(0, sp);
+                text = sp == std::string::npos ? "" : text.substr(sp + 1);
+                if (line.size() + word.size() > 46) tip.push_back({line, d2::kWhite}), line.clear();
+                line += (line.empty() ? "" : " ") + word;
+            }
+            if (!line.empty()) tip.push_back({line, d2::kWhite});
+            tip.push_back({std::string(a.toggle ? "Action Points a second: " : "Action Point cost: ") + std::to_string(a.apCost), d2::kBlue});
+            const int x = kW - 165 - (over % 8) * 48 + 24, y = kH - 48 - 48 * (1 + over / 8);
+            ui.tooltip(frame, x, y, tip);
+        }
+        return over;
+    }
+
+    // The inventory (right, Diablo II's InvChar6): the worn pieces in their boxes and the pack in its grid.
+    // Returns the gear index under the mouse, -2 for the worn weapon, -3 the worn armour, -1 nothing.
+    struct InvSpot { int x, y, w, h, gear; int32_t pid; };
+    std::vector<InvSpot> invSpots;
+    void drawInventory(Image& frame, int mx, int my) {
+        const int px = kW - 80 - 320, py = 60;
+        ui.panel(frame, 4, px, py);
+        invSpots.clear();
+        const auto& gear = pc.gear();
+        auto put = [&](int bx, int by, int bw, int bh, int gearIndex, int32_t pid) {
+            const LootItem* loot = gearIndex >= 0 ? &gear[size_t(gearIndex)] : nullptr;
+            if (loot) ui.fill(frame, px + bx, py + by, bw, bh, {0, 0, 50});  // Diablo II tints magic items' boxes; ours all blue
+            drawItem(frame, pid, loot, px + bx, py + by, bw, bh);
+            invSpots.push_back({px + bx, py + by, bw, bh, gearIndex, pid});
+        };
+        // Worn: the weapon (left hand box), armour, and the accessories in Diablo II's helm, amulet, glove, ring and
+        // boot boxes; a charm in the shield box.
+        if (pc.wieldedGear() >= 0) put(17, 45, 60, 116, pc.wieldedGear(), gear[size_t(pc.wieldedGear())].pid);
+        else if (pc.wielded() >= 0) put(17, 45, 60, 116, -2, pc.wielded());
+        if (pc.wornGear() >= 0) put(132, 73, 60, 89, pc.wornGear(), gear[size_t(pc.wornGear())].pid);
+        else if (pc.worn() >= 0) put(132, 73, 60, 89, -3, pc.worn());
+        const struct { int slot, x, y, w, h; } boxes[] = {{kHead, 132, 2, 60, 60}, {kNeck, 205, 30, 30, 31},  {kHand, 17, 175, 60, 61},
+                                                          {kRing, 91, 175, 30, 31}, {kRingSecond, 205, 175, 30, 31}, {kFeet, 248, 175, 60, 61},
+                                                          {kCharm, 248, 45, 60, 117}};
+        std::vector<int> worn{pc.wieldedGear(), pc.wornGear()};
+        for (const auto& b : boxes) {
+            const int g = pc.accessoryIn(b.slot);
+            if (g >= 0) put(b.x, b.y, b.w, b.h, g, gear[size_t(g)].pid), worn.push_back(g);
+        }
+        // The pack: the rest, placed first-fit in the 10 x 4 grid by a size from their kind.
+        std::array<std::array<bool, 10>, 4> used{};
+        int overflow = 0;
+        for (size_t k = 0; k < gear.size(); ++k) {
+            if (std::find(worn.begin(), worn.end(), int(k)) != worn.end()) continue;
+            const LootItem& it = gear[k];
+            int cw = 1, ch = 1;
+            if (it.slot & kRanged) cw = 2, ch = 3;
+            else if (it.slot & kMelee) cw = 1, ch = 3;
+            else if (it.armor) cw = 2, ch = 3;
+            else if (it.slot & (kHead | kHand | kFeet)) cw = 2, ch = 2;
+            bool placed = false;
+            for (int gx = 0; gx + cw <= 10 && !placed; ++gx)
+                for (int gy = 0; gy + ch <= 4 && !placed; ++gy) {
+                    bool free = true;
+                    for (int a = 0; a < cw; ++a)
+                        for (int b = 0; b < ch; ++b) free &= !used[size_t(gy + b)][size_t(gx + a)];
+                    if (!free) continue;
+                    for (int a = 0; a < cw; ++a)
+                        for (int b = 0; b < ch; ++b) used[size_t(gy + b)][size_t(gx + a)] = true;
+                    put(18 + gx * 29, 255 + gy * 29, cw * 29 - 2, ch * 29 - 2, int(k), it.pid);
+                    placed = true;
+                }
+            if (!placed) ++overflow;
+        }
+        // Caps in the gold box.
+        ui.text(frame, px + 112, py + 391, std::to_string(caps), d2::kWhite, true);
+        if (overflow) ui.text(frame, px + 210, py + 391, "+" + std::to_string(overflow) + " more", d2::kGrey, true);
+        for (const InvSpot& sp : invSpots)
+            if (mx >= sp.x && mx < sp.x + sp.w && my >= sp.y && my < sp.y + sp.h) {
+                auto lines = describe(sp.gear >= 0 ? &gear[size_t(sp.gear)] : nullptr, sp.pid);
+                const bool isWorn = sp.gear < -1 || std::find(worn.begin(), worn.end(), sp.gear) != worn.end();
+                lines.push_back({isWorn ? "Worn" : "Click to use", d2::kGrey});
+                ui.tooltip(frame, sp.x + sp.w / 2, sp.y, lines);
+            }
+    }
+    // Clicking in the pack: wield, wear or put on what was clicked.
+    void inventoryClick(int mx, int my) {
+        for (const InvSpot& sp : invSpots) {
+            if (mx < sp.x || mx >= sp.x + sp.w || my < sp.y || my >= sp.y + sp.h || sp.gear < 0) continue;
+            const LootItem& it = pc.gear()[size_t(sp.gear)];
+            bool ok = false;
+            if (it.slot & kWeapon) ok = pc.wieldGear(sp.gear);
+            else if (it.armor) ok = pc.wearGear(sp.gear);
+            else ok = pc.wearAccessory(sp.gear);
+            say(std::string(ok ? "Now using " : "Can't use ") + it.name);
+            if (ok) refreshHero();
+            return;
+        }
+    }
+
+    // The character (left, Diablo II's InvChar6 frames 0-3), with SPECIAL in Diablo II's attribute boxes.
+    void drawCharacter(Image& frame) {
+        const int px = 80, py = 60;
+        ui.panel(frame, 0, px, py);
+        const Critter& me = enc->fight->critters()[0];
+        const Special sp = pc.special();
+        auto at = [&](int x, int y, const std::string& t, Rgb c = d2::kWhite, bool small = true) { ui.text(frame, px + x, py + y, t, c, small); };
+        auto centred = [&](int x0, int x1, int y, const std::string& t, Rgb c = d2::kWhite) {
+            ui.centred(frame, px + (x0 + x1) / 2, py + y, t, c, true);
+        };
+        centred(12, 181, 13, "Chosen One");
+        centred(193, 309, 13, std::string(build.title).substr(0, std::string(build.title).find(' ')));
+        centred(10, 53, 36, "Level", d2::kGold);
+        centred(10, 53, 50, std::to_string(pc.level()));
+        centred(66, 181, 36, "Experience", d2::kGold);
+        centred(66, 181, 50, std::to_string(pc.progress().experience));
+        centred(192, 309, 36, "Next Level", d2::kGold);
+        centred(192, 309, 50, std::to_string(experienceForLevel(pc.level() + 1)));
+        const struct { const char* name; Stat s; int y; } stats[] = {
+            {"Strength", Stat::Strength, 86}, {"Agility", Stat::Agility, 148}, {"Endurance", Stat::Endurance, 234}, {"Intelligence", Stat::Intelligence, 296}};
+        for (const auto& st : stats) {
+            centred(10, 74, st.y, st.name, d2::kGold);
+            centred(76, 114, st.y, std::to_string(sp[st.s]));
+        }
+        // The rest of SPECIAL where Diablo II has no boxes.
+        at(12, 330, "Perception " + std::to_string(sp[Stat::Perception]), d2::kGold);
+        at(12, 348, "Charisma " + std::to_string(sp[Stat::Charisma]), d2::kGold);
+        at(12, 366, "Luck " + std::to_string(sp[Stat::Luck]), d2::kGold);
+        at(12, 384, "Kills " + std::to_string(kills), d2::kGold);
+        auto row = [&](int y, const char* label, const std::string& v, int x1 = 258) {
+            at(166, y, label, d2::kGold);
+            centred(x1 + 2, 309, y, v);
+        };
+        {
+            std::string w = me.weapon.name;
+            const size_t paren = w.find(" (");
+            if (paren != std::string::npos) w = w.substr(0, paren);
+            ui.centred(frame, px + 235, py + 86, w.substr(0, 22), d2::kGold, true);
+        }
+        row(110, "Damage", std::to_string(me.weapon.minDamage) + "-" + std::to_string(me.weapon.maxDamage));
+        row(148, "Skill", std::to_string(pc.skill(me.weapon.skill)) + "%", 269);
+        row(172, "Armor Class", std::to_string(me.armorClass), 269);
+        row(196, "Magic Find", std::to_string(magicFindFromLuck(sp[Stat::Luck])) + "%", 269);
+        row(234, "Action Pts", std::to_string(int(me.ap)) + "/" + std::to_string(me.maxAp), 229);
+        row(258, "Life", std::to_string(std::max(0, me.hitPoints)) + "/" + std::to_string(me.maxHitPoints), 229);
+        row(296, "AP a second", std::to_string(int(apPerSecond(me.special) * 10) / 10.0f).substr(0, 3), 229);
+        const struct { const char* name; DamageType t; int y; } res[] = {
+            {"Fire Resist", DamageType::Fire, 335}, {"Laser Resist", DamageType::Laser, 359}, {"Electric Resist", DamageType::Electrical, 383},
+            {"Plasma Resist", DamageType::Plasma, 407}};
+        for (const auto& r : res) {
+            at(178, r.y, r.name, d2::kGold);
+            centred(271, 309, r.y, std::to_string(me.resistance[size_t(r.t)] + me.mods.resistance[size_t(r.t)]) + "%");
+        }
     }
 
     void drawHelp(Image& frame) {
-        shadeRect(frame, 60, 50, kW - 120, 290, 50);
-        if (!haveFont) return;
-        const char* lines[] = {
-            "FALLOUT CANAVERAL - playable prototype",
-            "",
-            "Left click: walk, or attack the one under the cursor",
-            "Right click: use the chosen ability (on the one under the cursor)",
-            "1-8 / F1-F8 / mouse wheel: choose an ability   Tab: next page",
-            "Q: stimpak   I: gear   Space: pause   N: next encounter",
-            "H: this help   Esc: quit",
-            "",
-            "Walk over drops to pick them up. Elites: blue champions,",
-            "gold unique bosses, orange legendary. Kill everything,",
-            "then N for the next fight. Dead? N starts again.",
-            "",
-            "Click or press H to start."};
-        int y = 62;
-        for (const char* l : lines) {
-            font.draw(frame, 76, y, l, y == 62 ? Rgb{255, 230, 120} : Rgb{220, 220, 200});
-            y += 19;
-        }
+        const char* lines[] = {"Fallout Canaveral - prototype",
+                               "",
+                               "Left click: walk, attack, or pick up a drop's name",
+                               "Right click: use the ability on the right button",
+                               "F1-F8 or the wheel: choose an ability; S or the right button: all of them",
+                               "1 or Q: stimpak (the belt)",
+                               "I: inventory     C: character     Space: pause",
+                               "N: next encounter (or get back up after dying)",
+                               "H: this help     Esc: quit",
+                               "",
+                               "Elites: blue champions, gold uniques, orange legendary.",
+                               "",
+                               "Click to start."};
+        const int w = 560, h = 16 * 13 + 30, x = (kW - w) / 2, y = 120;
+        ui.shade(frame, x, y, w, h, 40);
+        for (int k = 0; k < 13; ++k) ui.centred(frame, kW / 2, y + 14 + k * 16, lines[k], k == 0 ? d2::kGold : d2::kWhite);
     }
 };
 
@@ -698,8 +942,20 @@ int main(int argc, char** argv) {
                                  "Fallout 2 folder (the one with master.dat and critter.dat).", nullptr);
         return 1;
     }
-    // The build: a small chooser in the window before the first fight.
-    SDL_Window* win = SDL_CreateWindow("Fallout Canaveral (prototype)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kW * 2, kH * 2,
+    // Diablo II for the interface: the second argument, the environment, then the usual places.
+    std::vector<std::string> d2dirs;
+    if (argc > 2) d2dirs.push_back(argv[2]);
+    if (const char* e = std::getenv("CANAVERAL_DIABLO2")) d2dirs.push_back(e);
+    for (const char* d : {"D:/Diablo II", "C:/Program Files (x86)/Diablo II", "C:/Program Files/Diablo II", "C:/Diablo II",
+                          "E:/Diablo II", "../Diablo II"})
+        d2dirs.push_back(d);
+    if (!game.ui.load(d2dirs)) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Fallout Canaveral",
+                                 "Diablo II wasn't found (its interface is used for now). Run it with the Fallout 2 folder and "
+                                 "the Diablo II folder as its two arguments.", nullptr);
+        return 1;
+    }
+    SDL_Window* win = SDL_CreateWindow("Fallout Canaveral (prototype)", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kW, kH,
                                        SDL_WINDOW_RESIZABLE);
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
@@ -717,29 +973,32 @@ int main(int argc, char** argv) {
     };
     // Testing: CANAVERAL_AUTO=<build 1-6> picks the build, plays itself (attacks the nearest foe, uses abilities, rolls
     // the next encounter when clear) and, with CANAVERAL_SHOTS=<folder>, saves a frame every two seconds for a minute.
+    // CANAVERAL_PANELS=1 opens the inventory, character and skill panels in turn for the frames.
     const char* autoEnv = std::getenv("CANAVERAL_AUTO");
     const char* shots = std::getenv("CANAVERAL_SHOTS");
+    const bool showPanels = std::getenv("CANAVERAL_PANELS") != nullptr;
     int chosen = autoEnv ? std::clamp(std::atoi(autoEnv) - 1, 0, 5) : -1;
     float autoClock = 0, nextShot = 1.0f;
-    int shotCount = 0;
+    int shotCount = 0, mx = 0, my = 0;
     while (chosen < 0) {
         SDL_Event ev;
+        int click = -1;
         while (SDL_PollEvent(&ev)) {
             if (ev.type == SDL_QUIT) return 0;
+            if (ev.type == SDL_MOUSEMOTION) mx = ev.motion.x, my = ev.motion.y;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym >= SDLK_1 && ev.key.keysym.sym <= SDLK_6) chosen = ev.key.keysym.sym - SDLK_1;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) return 0;
-            if (ev.type == SDL_MOUSEBUTTONDOWN) {
-                const int row = (ev.button.y - 120) / 30;
-                if (row >= 0 && row < 6) chosen = row;
-            }
+            if (ev.type == SDL_MOUSEBUTTONDOWN) click = (ev.button.y - 200) / 40;
         }
-        fillRect(frame, 0, 0, kW, kH, {16, 14, 10});
-        if (game.haveFont) {
-            game.font.draw(frame, 200, 50, "FALLOUT CANAVERAL", {255, 230, 120});
-            game.font.draw(frame, 200, 70, "Choose who you are (1-6):", {220, 220, 200});
-            for (int k = 0; k < 6; ++k)
-                game.font.draw(frame, 140, 124 + k * 30, std::to_string(k + 1) + ". " + kBuilds[k].title + " - " + kBuilds[k].weapon,
-                               {200, 200, 200});
+        if (click >= 0 && click < 6) chosen = click;
+        std::fill(frame.rgb.begin(), frame.rgb.end(), uint8_t(0));
+        game.ui.exocet.draw(frame, kW / 2 - game.ui.exocet.width("FALLOUT CANAVERAL") / 2, 90, "FALLOUT CANAVERAL", d2::kGold, game.ui.pal);
+        game.ui.centred(frame, kW / 2, 140, "Choose your character", d2::kWhite);
+        const int over = (my - 200) / 40;
+        for (int k = 0; k < 6; ++k) {
+            const Rgb c = k == over && my >= 200 ? d2::kWhite : d2::kGrey;
+            game.ui.centred(frame, kW / 2, 210 + k * 40, std::to_string(k + 1) + ".  " + kBuilds[k].title, c);
+            game.ui.centred(frame, kW / 2, 228 + k * 40, kBuilds[k].weapon, d2::kGold, true);
         }
         present();
         SDL_Delay(16);
@@ -749,10 +1008,9 @@ int main(int argc, char** argv) {
     if (!game.enc) return 1;
     Uint64 last = SDL_GetPerformanceCounter();
     float acc = 0;
-    int mx = 0, my = 0, page = 0;
     bool running = true;
     while (running) {
-        bool leftClick = false, rightClick = false, leftHeld = false;
+        bool leftClick = false, rightClick = false;
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             switch (ev.type) {
@@ -767,14 +1025,15 @@ int main(int argc, char** argv) {
                 case SDL_KEYDOWN: {
                     const SDL_Keycode k = ev.key.keysym.sym;
                     if (k == SDLK_ESCAPE) {
-                        if (game.gearOpen || game.helpOpen) game.gearOpen = game.helpOpen = false;
+                        if (game.gearOpen || game.helpOpen || game.charOpen || game.skillsOpen)
+                            game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = false;
                         else running = false;
                     }
-                    if (k >= SDLK_1 && k <= SDLK_8) game.selected = page * 8 + int(k - SDLK_1);
-                    if (k >= SDLK_F1 && k <= SDLK_F8) game.selected = page * 8 + int(k - SDLK_F1);
-                    if (k == SDLK_TAB) page ^= 1, game.selected = page * 8;
-                    if (k == SDLK_q && !game.enc->fight->quaff(0)) game.say("No stimpaks left.");
-                    if (k == SDLK_i) game.gearOpen = !game.gearOpen;
+                    if (k >= SDLK_F1 && k <= SDLK_F8) game.selected = int(k - SDLK_F1);
+                    if ((k == SDLK_q || k == SDLK_1) && !game.enc->fight->quaff(0)) game.say("No stimpaks left.");
+                    if (k == SDLK_i || k == SDLK_b) game.gearOpen = !game.gearOpen;
+                    if (k == SDLK_c || k == SDLK_a) game.charOpen = !game.charOpen;
+                    if (k == SDLK_s || k == SDLK_t) game.skillsOpen = !game.skillsOpen;
                     if (k == SDLK_h) game.helpOpen = !game.helpOpen;
                     if (k == SDLK_SPACE) game.paused = !game.paused;
                     if (k == SDLK_n) {
@@ -790,23 +1049,32 @@ int main(int argc, char** argv) {
                 default: break;
             }
         }
-        leftHeld = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) != 0;
-        (void)leftHeld;
         Skirmish& s = *game.enc->fight;
         Critter& me = s.critter(0);
         const auto list = game.usable(me);
-        if (!list.empty()) {
-            game.selected = (game.selected % int(list.size()) + int(list.size())) % int(list.size());
-            page = game.selected / 8;
-        }
-        const int hover = my < kViewH && !game.gearOpen ? game.critterAt(mx, my) : -1;
+        if (!list.empty()) game.selected = (game.selected % int(list.size()) + int(list.size())) % int(list.size());
         if (game.helpOpen && (leftClick || rightClick)) {
             game.helpOpen = false;
             leftClick = rightClick = false;
         }
+        // Clicks on the interface come first: the panels, the skill choice, the right skill button.
+        const bool overInventory = game.gearOpen && mx >= kW - 400 && mx < kW - 80 && my >= 60 && my < 492;
+        const bool overCharacter = game.charOpen && mx >= 80 && mx < 400 && my >= 60 && my < 492;
+        const bool overPanel = my >= kH - 55 || (my >= kH - 104 && (mx < 117 || mx >= kW - 117));
+        if (leftClick && overInventory) game.inventoryClick(mx, my), leftClick = false;
+        if ((leftClick || rightClick) && overCharacter) leftClick = rightClick = false;
+        if (leftClick && mx >= kW - 165 && mx < kW - 117 && my >= kH - 48) game.skillsOpen = !game.skillsOpen, leftClick = false;
+        if (leftClick && mx >= 117 && mx < 165 && my >= kH - 48) leftClick = false;
+        if (overPanel) leftClick = rightClick = false;
+        const int hover = !overInventory && !overCharacter && !overPanel ? game.critterAt(mx, my) : -1;
         if (autoEnv) {
             game.helpOpen = false;
             autoClock += 0.016f;
+            if (showPanels) {
+                const int phase = int(SDL_GetTicks() / 6000) % 4;
+                game.gearOpen = phase == 1, game.charOpen = phase == 2, game.skillsOpen = phase == 3;
+                mx = phase == 1 ? kW - 400 + 18 + 15 : phase == 3 ? kW - 165 - 30 : 400, my = phase == 1 ? 60 + 255 + 15 : phase == 3 ? kH - 80 : 300;
+            }
             if (me.fighting() && me.hitPoints * 5 < me.maxHitPoints * 2) s.quaff(0);
             if (me.fighting() && me.orderAttack < 0 && me.orderAbility == AbilityId::Count) {
                 HexGrid g;
@@ -837,10 +1105,19 @@ int main(int argc, char** argv) {
                 continue;
             }
         }
-        int gearClick = -1;
-        if (!game.gearOpen && my < kViewH && me.fighting()) {
+        if (game.skillsOpen && leftClick) {
+            Image scratch = frame;  // the choice's layout, to see which icon was clicked
+            const int over = game.drawSkillChoice(scratch, mx, my);
+            if (over >= 0) game.selected = over, game.skillsOpen = false, leftClick = false;
+        }
+        if (me.fighting()) {
             if (leftClick) {
-                if (hover >= 0 && s.factions().hostile(me.faction, s.critters()[size_t(hover)].faction)) {
+                int labelTile = -1;
+                for (const auto& l : game.labels)
+                    if (mx >= l.x && mx < l.x + l.w && my >= l.y && my < l.y + l.h) labelTile = l.tile;
+                if (labelTile >= 0) {
+                    me.orderAttack = -1, me.orderMove = labelTile;
+                } else if (hover >= 0 && s.factions().hostile(me.faction, s.critters()[size_t(hover)].faction)) {
                     me.orderAttack = hover, me.orderMove = -1;
                 } else {
                     me.orderAttack = -1;
@@ -866,11 +1143,11 @@ int main(int argc, char** argv) {
                 if (me.orderTarget < 0 && s.abilityReach(0, id) > 0) me.orderAbility = AbilityId::Count;
             }
         }
-        // The simulation in real time, 25 ticks a second.
+        // The simulation in real time, 25 ticks a second (Diablo II keeps running behind its panels).
         const Uint64 now = SDL_GetPerformanceCounter();
         const float dt = std::min(0.25f, float(now - last) / float(SDL_GetPerformanceFrequency()));
         last = now;
-        if (!game.paused && !game.helpOpen && !game.gearOpen) acc += dt;
+        if (!game.paused && !game.helpOpen) acc += dt;
         while (acc >= Skirmish::kTick) {
             acc -= Skirmish::kTick;
             s.step();
@@ -897,7 +1174,7 @@ int main(int argc, char** argv) {
             if (t.compare(0, 2, "  ") == 0 && t.find("Chosen One") == std::string::npos && t.find("drops") == std::string::npos &&
                 t.find("builds") == std::string::npos && t.find("gets back up") == std::string::npos && t.find("can't") == std::string::npos)
                 continue;
-            game.messages.push_back({0, t[0] == ' ' ? t.substr(2) : t});
+            game.messages.push_back({float(SDL_GetTicks()) / 1000.0f, t[0] == ' ' ? t.substr(2) : t});
             while (game.messages.size() > 6) game.messages.pop_front();
         }
         // Experience: the hero's kills feed the character; a new level makes him stronger at once.
@@ -914,7 +1191,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        if (s.sidesStanding() <= 1 && s.critters()[0].alive() && game.encountersWon >= 0) {
+        if (s.sidesStanding() <= 1 && s.critters()[0].alive()) {
             static const Encounter* announced = nullptr;
             if (announced != game.enc.get()) {
                 announced = game.enc.get();
@@ -922,24 +1199,19 @@ int main(int argc, char** argv) {
                 game.say("The area is clear. Gather the drops, then N for the next encounter.");
             }
         }
-        // Drawing.
+        // Drawing: the world, then Diablo II's interface over it.
+        game.subTick = acc;
         game.drawWorld(frame, hover);
-        game.drawHud(frame);
-        if (game.gearOpen) {
-            game.drawGear(frame, mx, my, &gearClick, leftClick);
-            if (gearClick >= 0) {
-                const LootItem& it = game.pc.gear()[size_t(gearClick)];
-                const bool ok = (it.slot & kWeapon) ? game.pc.wieldGear(gearClick) : game.pc.wearGear(gearClick);
-                game.say(std::string(ok ? "Now using " : "Can't use ") + it.name);
-                if (ok) game.refreshHero();
-            }
-        }
+        if (game.charOpen) game.drawCharacter(frame);
+        if (game.gearOpen) game.drawInventory(frame, mx, my);
+        game.drawPanel(frame, mx, my);
+        if (game.skillsOpen) game.drawSkillChoice(frame, mx, my);
         if (game.helpOpen) game.drawHelp(frame);
-        if (!s.critters()[0].alive() && game.haveFont) {
-            shadeRect(frame, 0, 0, kW, kViewH, 110);
-            game.font.draw(frame, 230, 180, "You have died. N to get back up.", {230, 60, 60});
+        if (!s.critters()[0].alive()) {
+            game.ui.exocet.draw(frame, kW / 2 - game.ui.exocet.width("YOU HAVE DIED") / 2, 230, "YOU HAVE DIED", d2::kRed, game.ui.pal);
+            game.ui.centred(frame, kW / 2, 270, "Press N to get back up", d2::kWhite);
         }
-        if (game.paused && game.haveFont) game.font.draw(frame, 290, 10, "PAUSED", {255, 230, 120});
+        if (game.paused) game.ui.centred(frame, kW / 2, 40, "Paused", d2::kGold);
         present();
         if (shots) {
             static Uint64 start = SDL_GetTicks64();
