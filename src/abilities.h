@@ -3,7 +3,7 @@
 // Diablo II skill level. Action Points are mana: each ability costs AP, which refills over time (Agility raises the
 // most, Intelligence the refill). Perks stay passives and synergies.
 //
-// The framework and the Guns line are here; the other lines follow (CANAVERAL_SKILLS.md's order of work).
+// The framework and the Guns, Melee and Unarmed lines are here; the others follow (CANAVERAL_SKILLS.md's order).
 #pragma once
 
 #include <string>
@@ -26,6 +26,10 @@ int skillLinePercent(SkillLine l, const std::array<int, kSkillCount>& skills);
 enum class AbilityId {
     // Guns
     AimedShot, BurstFire, PenetratingRound, Kneecap, FanTheHammer, Ricochet, DeadEye,
+    // Melee
+    PowerSwing, Cleave, Charge, Whirlwind, Rend, Execute,
+    // Unarmed
+    Haymaker, Combo, ParalyzingPalm, IronFist, Counter, GroundPound,
     Count
 };
 

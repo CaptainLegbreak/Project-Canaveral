@@ -160,6 +160,67 @@ int main() {
         s.add(d);
         CHECK(!s.useAbility(0, AbilityId::BurstFire, 1));
     }
+    // Melee: Charge closes the gap and knocks back; Whirlwind hits everyone close; Execute finishes the wounded.
+    auto brawler = [&](int tile, Skill skill, const char* weapon) {
+        Critter c = gunman(tile, 200, false);
+        c.weapon = {weapon, 10, 20, 1, false, 1.0f, skill};
+        std::array<int, kSkillCount> sk{};
+        sk[size_t(skill)] = 200;
+        c.abilities = abilitiesFor(sk);
+        c.linePercent[size_t(skill == Skill::Melee ? SkillLine::Melee : SkillLine::Unarmed)] = 200;
+        c.training[size_t(skill)] = 200;
+        return c;
+    };
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 11);
+        Critter me = brawler(at(100, 100), Skill::Melee, "Super Sledge");
+        me.faction = f.find("Player");
+        s.add(me);
+        Critter far = dummy("Far", g.tileOf(g.step(g.posOf(at(100, 100)), HexDir::E, 4)));
+        far.faction = f.find("Raiders");
+        s.add(far);
+        CHECK(s.useAbility(0, AbilityId::Charge, 1));
+        CHECK(g.distance(g.posOf(s.critters()[0].tile), g.posOf(s.critters()[1].tile)) <= 2);
+        Critter weak = dummy("Weak", g.tileOf(g.neighbor(g.posOf(s.critters()[0].tile), HexDir::NW)));
+        weak.faction = f.find("Raiders");
+        weak.hitPoints = 5;
+        s.add(weak);
+        s.critter(0).ap = 50;
+        CHECK(s.useAbility(0, AbilityId::Execute, 2) && !s.critters()[2].alive() && logHas(s, "executes"));
+        s.critter(0).ap = 50;
+        const int before = s.critters()[1].hitPoints;
+        s.critter(0).ap = 50;
+        for (int k = 0; k < 4; ++k) { s.critter(0).ap = 50; s.useAbility(0, AbilityId::Whirlwind, 1); }
+        CHECK(s.critters()[1].hitPoints < before || !s.critters()[1].alive());
+        // A gun can't Cleave.
+        s.critter(0).weapon = {"Pistol", 5, 10, 8, true, 1.0f, Skill::SmallGuns};
+        CHECK(!s.useAbility(0, AbilityId::Cleave, 1));
+    }
+    // Unarmed: Paralyzing Palm holds a foe; Counter answers melee blows.
+    {
+        Factions f = Factions::canaveralDefaults();
+        Skirmish s(le, f, 13);
+        Critter me = brawler(at(100, 100), Skill::Unarmed, "Power Fist");
+        me.faction = f.find("Player");
+        s.add(me);
+        Critter foe = dummy("Brute", at(101, 100));
+        foe.faction = f.find("Raiders");
+        foe.maxHitPoints = foe.hitPoints = 500;
+        foe.weapon = {"club", 3, 6, 1, false, 0.6f, Skill::Melee};
+        s.add(foe);
+        bool held = false;
+        for (int k = 0; k < 6 && !held; ++k) {
+            s.critter(0).ap = 50;
+            s.useAbility(0, AbilityId::ParalyzingPalm, 1);
+            held = s.critters()[1].stagger >= 2.0f;
+        }
+        CHECK(held);
+        CHECK(s.useAbility(0, AbilityId::Counter, 1) && s.critters()[0].counter);
+        s.critter(1).stagger = 0;
+        s.run(6.0f);
+        CHECK(logHas(s, "counters"));
+    }
     if (failures) return 1;
     std::printf("abilities: ok\n");
     return 0;

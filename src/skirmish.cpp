@@ -317,6 +317,39 @@ AbilityId Skirmish::chooseAbility(int i) const {
         if (g.distance(g.posOf(me.tile), g.posOf(o.tile)) <= me.weapon.range) ++inReach;
         if (int(k) != me.target && g.distance(g.posOf(t.tile), g.posOf(o.tile)) <= 4) ++nearTarget;
     }
+    const int dist = g.distance(g.posOf(me.tile), g.posOf(t.tile));
+    if (!me.weapon.ranged && me.weapon.skill == Skill::Melee) {
+        int adjacent = 0;
+        for (size_t k = 0; k < critters_.size(); ++k) {
+            const Critter& o = critters_[k];
+            if (int(k) != i && o.fighting() && factions_.hostile(me.faction, o.faction) &&
+                g.distance(g.posOf(me.tile), g.posOf(o.tile)) <= 2)
+                adjacent += g.distance(g.posOf(me.tile), g.posOf(o.tile)) <= 1 ? 10 : 1;
+        }
+        if (dist > 1) return has(AbilityId::Charge) ? AbilityId::Charge : AbilityId::Count;
+        if (t.hitPoints * 5 < t.maxHitPoints && has(AbilityId::Execute)) return AbilityId::Execute;
+        if (adjacent >= 12 && has(AbilityId::Whirlwind)) return AbilityId::Whirlwind;
+        if (adjacent >= 20 && has(AbilityId::Cleave)) return AbilityId::Cleave;
+        if (t.hitPoints * 2 > t.maxHitPoints && t.dotSeconds <= 0 && has(AbilityId::Rend)) return AbilityId::Rend;
+        if (has(AbilityId::PowerSwing)) return AbilityId::PowerSwing;
+        return AbilityId::Count;
+    }
+    if (!me.weapon.ranged && me.weapon.skill == Skill::Unarmed) {
+        if (dist > 1) return AbilityId::Count;
+        int close = 0;
+        for (size_t k = 0; k < critters_.size(); ++k) {
+            const Critter& o = critters_[k];
+            if (int(k) != i && o.fighting() && factions_.hostile(me.faction, o.faction) &&
+                g.distance(g.posOf(me.tile), g.posOf(o.tile)) <= 2)
+                ++close;
+        }
+        if (close >= 3 && has(AbilityId::GroundPound)) return AbilityId::GroundPound;
+        if (t.stagger <= 0 && t.hitPoints * 2 > t.maxHitPoints && has(AbilityId::ParalyzingPalm)) return AbilityId::ParalyzingPalm;
+        if (has(AbilityId::IronFist)) return AbilityId::IronFist;
+        if (has(AbilityId::Combo)) return AbilityId::Combo;
+        if (has(AbilityId::Haymaker)) return AbilityId::Haymaker;
+        return AbilityId::Count;
+    }
     if (inReach >= 3 && has(AbilityId::FanTheHammer)) return AbilityId::FanTheHammer;
     if (nearTarget >= 1 && has(AbilityId::Ricochet)) return AbilityId::Ricochet;
     if (nearTarget >= 1 && has(AbilityId::PenetratingRound)) return AbilityId::PenetratingRound;
@@ -335,6 +368,8 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
     if (me.ap < a.apCost) return false;
     // A gun's abilities need a gun in hand.
     if (a.line == SkillLine::Guns && (me.weapon.skill != Skill::SmallGuns || !me.weapon.ranged)) return false;
+    if (a.line == SkillLine::Melee && (me.weapon.skill != Skill::Melee || me.weapon.ranged)) return false;
+    if (a.line == SkillLine::Unarmed && (me.weapon.skill != Skill::Unarmed || me.weapon.ranged)) return false;
     HexGrid g;
     const int bonus = abilityBonusPercent(a, me.linePercent[size_t(a.line)]);
     auto shoot = [&](int t, int damagePercent, int arPercent, int timePercent) {
@@ -343,6 +378,13 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
         abilityTime_ = timePercent;
         if (critters_[size_t(t)].fighting()) attack(i, t);
         abilityDamage_ = 100, abilityAr_ = 0, abilityTime_ = 100;
+    };
+    // A blow with extra properties for this one attack (the weapon's own come back after).
+    auto strikeWith = [&](int t, int damagePercent, int arPercent, int timePercent, auto extra) {
+        const LootStats saved = me.weapon.loot;
+        extra(me.weapon.loot);
+        shoot(t, damagePercent, arPercent, timePercent);
+        critters_[size_t(i)].weapon.loot = saved;
     };
     auto hostileFoes = [&](auto pred) {
         std::vector<int> out;
@@ -412,6 +454,80 @@ bool Skirmish::useAbility(int i, AbilityId id, int target) {
             break;
         }
         case AbilityId::DeadEye: me.deadEye = !me.deadEye; me.ap += float(a.apCost); break;  // drained per second
+        case AbilityId::Counter: me.counter = !me.counter; me.ap += float(a.apCost); break;
+        case AbilityId::PowerSwing: shoot(target, 250, 30, 150); break;
+        case AbilityId::Cleave:
+            for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 1; }))
+                shoot(o, 100, 0, o == target ? 100 : 0);
+            break;
+        case AbilityId::Charge: {
+            // To the free hex next to the target nearest to us, then the blow.
+            int best = -1, bestD = 1 << 30;
+            for (int d = 0; d < kHexDirCount; ++d) {
+                const HexPos p = g.neighbor(g.posOf(tt), static_cast<HexDir>(d));
+                if (!g.contains(p) || (level_.block[size_t(g.tileOf(p))] & kBlockMove) || occupied(g.tileOf(p), i)) continue;
+                const int dd = g.distance(g.posOf(me.tile), p);
+                if (dd < bestD) bestD = dd, best = g.tileOf(p);
+            }
+            if (best < 0 || g.distance(g.posOf(me.tile), g.posOf(tt)) > 5) {
+                me.ap += float(a.apCost);
+                return false;
+            }
+            me.fromTile = me.tile;
+            me.tile = best;
+            me.stepLeft = 0.2f;
+            me.lastMoved = time_;
+            strikeWith(target, 120, 20, 100, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
+            break;
+        }
+        case AbilityId::Whirlwind:
+            for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
+                shoot(o, 80, 0, o == target ? 120 : 0);
+            break;
+        case AbilityId::Rend:
+            strikeWith(target, 100, 0, 100, [](LootStats& l) { l.add(Property::OpenWounds, 100, 100); });
+            break;
+        case AbilityId::Execute: {
+            Critter& o = critters_[size_t(target)];
+            if (o.hitPoints * 5 < o.maxHitPoints && o.fighting() && o.elite < 4 /* not the Uber tier (elites.h) */) {
+                say("  " + me.name + " executes " + o.name);
+                hurt(target, i, o.hitPoints);
+                me.cooldown = me.weapon.secondsPerAttack;
+            } else {
+                shoot(target, 200, 0, 100);
+            }
+            break;
+        }
+        case AbilityId::Haymaker:
+            strikeWith(target, 200, 0, 100, [](LootStats& l) {
+                l.add(Property::Knockback, 100, 100);
+                l.add(Property::Staggering, 100, 100);
+            });
+            break;
+        case AbilityId::Combo:
+            shoot(target, 60, 0, 0);
+            shoot(target, 80, 0, 0);
+            shoot(target, 140, 0, 120);
+            break;
+        case AbilityId::ParalyzingPalm:
+            shoot(target, 100, 20, 100);
+            if (critters_[size_t(target)].alive()) {
+                critters_[size_t(target)].stagger = std::max(critters_[size_t(target)].stagger, 3.0f);
+                say("  " + critters_[size_t(target)].name + " is paralysed");
+            }
+            break;
+        case AbilityId::IronFist: {
+            const int lvl = std::max(1, me.level);
+            strikeWith(target, 100, 0, 100, [&](LootStats& l) {
+                l.add(Property::FireDamage, 2 + lvl, 6 + 2 * lvl);
+                l.add(Property::ElectricalDamage, 1, 8 + 2 * lvl);
+            });
+            break;
+        }
+        case AbilityId::GroundPound:
+            for (int o : hostileFoes([&](int, const Critter& c) { return g.distance(g.posOf(me.tile), g.posOf(c.tile)) <= 2; }))
+                strikeWith(o, 100, 0, o == target ? 130 : 0, [](LootStats& l) { l.add(Property::Knockback, 100, 100); });
+            break;
         default: break;
     }
     return true;
@@ -567,6 +683,18 @@ void Skirmish::attack(int i, int t) {
             hurt(i, t, thorns);
         }
         if (o.gear[P::Duelists] && me.alive() && rollPercent(o.gear[P::Duelists], rng_)) me.stagger = tuning_.staggerSeconds;
+        // Counter (Unarmed): the blow answered at half.
+        if (o.counter && o.fighting() && me.alive() && !countering_ && (o.weapon.skill == Skill::Unarmed)) {
+            const int ar = abilityAr_, dm = abilityDamage_, tm = abilityTime_;
+            const float cd = o.cooldown;
+            countering_ = true;
+            abilityAr_ = 0, abilityDamage_ = 50, abilityTime_ = 0;
+            say("  " + o.name + " counters");
+            attack(t, i);
+            abilityAr_ = ar, abilityDamage_ = dm, abilityTime_ = tm;
+            o.cooldown = cd;
+            countering_ = false;
+        }
     }
     // Life stolen, Vampire's, and the hit's burst.
     const int leech = wl[P::LifeLeech] + wl[P::Vampires] + me.gear[P::LifeLeech];
@@ -608,10 +736,17 @@ void Skirmish::execute(int i, const AiDecision& d) {
                     const bool hasDeadEye = std::find(me.abilities.begin(), me.abilities.end(), AbilityId::DeadEye) !=
                                             me.abilities.end();
                     if (hasDeadEye && !me.deadEye && me.ap > me.maxAp * 0.6f) useAbility(i, AbilityId::DeadEye, me.target);
+                    const bool hasCounter = std::find(me.abilities.begin(), me.abilities.end(), AbilityId::Counter) !=
+                                            me.abilities.end();
+                    if (hasCounter && !me.counter && me.ap > me.maxAp * 0.6f) useAbility(i, AbilityId::Counter, me.target);
                     const AbilityId use = chooseAbility(i);
                     if (use == AbilityId::Count || !useAbility(i, use, me.target)) attack(i, me.target);
                 }
-                else stepToward(i, critters_[me.target].tile, false);
+                else if (dist <= 5 && chooseAbility(i) == AbilityId::Charge && useAbility(i, AbilityId::Charge, me.target)) {
+                    // charged in
+                } else {
+                    stepToward(i, critters_[me.target].tile, false);
+                }
             }
             break;
         case AiAction::UseStimpak:
@@ -818,10 +953,9 @@ void Skirmish::step() {
             // Action Points as mana: refilling, and drained by a toggle that is on.
             if (c.maxAp > 0) {
                 c.ap = std::min(float(c.maxAp), c.ap + apPerSecond(c.special) * kTick);
-                if (c.deadEye) {
-                    c.ap -= float(ability(AbilityId::DeadEye).apCost) * kTick;
-                    if (c.ap <= 0) c.ap = 0, c.deadEye = false;
-                }
+                if (c.deadEye) c.ap -= float(ability(AbilityId::DeadEye).apCost) * kTick;
+                if (c.counter) c.ap -= float(ability(AbilityId::Counter).apCost) * kTick;
+                if (c.ap <= 0) c.ap = 0, c.deadEye = c.counter = false;
             }
             if (c.poisonSeconds > 0) {
                 c.poisonSeconds -= kTick;

@@ -67,6 +67,7 @@ struct Critter {
     std::vector<AbilityId> abilities;
     std::array<int, int(SkillLine::Count)> linePercent{};
     bool deadEye = false;  // the Dead Eye toggle is on
+    bool counter = false;  // the Counter toggle is on
     int immunity = -1;  // a damage type it is immune to (an elite from Diablo II's Hell levels: elites.h), -1 none
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
@@ -182,6 +183,7 @@ private:
     AbilityId chooseAbility(int i) const;
     // What the ability in hand adds to the next attack() (percent of attack rating, of damage, of attack time).
     int abilityAr_ = 0, abilityDamage_ = 100, abilityTime_ = 100;
+    bool countering_ = false;  // a Counter's blow in progress (no counter to a counter)
     void perceive(int i);
     void act(int i);
     void execute(int i, const AiDecision& d);
