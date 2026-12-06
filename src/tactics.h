@@ -126,6 +126,7 @@ struct TacticsSceneItem {
     const RgbaImage* image = nullptr;
     int x = 0, y = 0;  // where the picture's corner goes on screen
     uint8_t alpha = 255;  // 0: not drawn (cut away); less than 255: faded
+    bool inHole = false;  // faded only inside the see-through circle (when there is one), fully at its middle
 };
 // Diablo II's see-through circle: when given, faded pictures (alpha kTacticsFaded) fade only inside a circle round
 // the player on screen, fully at its middle and not at all at its edge, so a wall in front opens a soft window rather
@@ -148,6 +149,14 @@ struct TacticsOccluders {
     std::vector<TacticsBox> bounds;          // per occluder: the box around them
 };
 TacticsOccluders buildTacticsOccluders(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes);
+// Fades the cutaway in and out instead of all at once: each tile's alpha moves toward its target (tacticsCutaway's)
+// at a full fade per `fadeSeconds`, and a wall fading back in keeps the see-through circle until it is whole again.
+struct TacticsFader {
+    std::vector<float> alpha;
+    std::vector<bool> inHole;
+    void step(const std::vector<uint8_t>& target, float seconds, float fadeSeconds = 0.3f);
+    uint8_t at(size_t i) const { return i < alpha.size() ? uint8_t(alpha[i] + 0.5f) : 255; }
+};
 // The alpha for each placed tile with the player in `spectator` (255 shown, 0 cut away, kTacticsFaded faded).
 std::vector<uint8_t> tacticsCutaway(const TacticsMap& map, const std::vector<TacticsTileType>& tileTypes,
                                     const TacticsOccluders& occluders, const TacticsBox& spectator);

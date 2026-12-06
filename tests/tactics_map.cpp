@@ -1,6 +1,6 @@
 // Draws a Fallout Tactics mission map (.mis) from its tiles, in Tactics' drawing order (tactics.h), to a PPM.
 // Usage: tactics_map <Tactics core folder> <mission path inside a .bos, e.g. campaigns/missions/core/mission01.mis>
-//        <out.ppm> [scale down, default 2] [cutaway: "auto" puts the player inside the largest roofed building ("wall": behind a tall wall) and
+//        <out.ppm> [scale down, default 2] [cutaway: "auto" puts the player inside the largest roofed building ("wall": behind a tall wall; "walkin": walking in, twelve frames on a sheet) and
 //        draws the area around them twice, as drawn plainly and with the cutaway (roof off, walls in front faded)]
 #include "../src/tactics.h"
 #include "../src/ziparchive.h"
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
                 map.sizeZ, maxX - minX, maxY - minY);
     if (scene.empty()) return 1;
     const std::string mode = argc > 5 ? argv[5] : "";
-    const bool cut = mode == "auto" || mode == "wall";
+    const bool cut = mode == "auto" || mode == "wall" || mode == "walkin";
     if (cut) {
         const TacticsOccluders occ = buildTacticsOccluders(map, types);
         // The largest roof; the player stands at its middle on the highest floor below it.
@@ -115,6 +115,62 @@ int main(int argc, char** argv) {
         }
         std::printf("%zu roofed occluders; the player under the largest (%zu tiles) at %d, %d, %d\n",
                     occ.members.size(), most, cx, ground, cz);
+        if (mode == "walkin") {
+            // "walkin": twelve frames a tenth of a second apart, the player walking from in front of the building to
+            // its middle, the cutaway fading as they go (TacticsFader); a 4 x 3 sheet at half size.
+            const TacticsBox inside = spectator;
+            const int startZ = rb.ez + 24;
+            TacticsFader fader;
+            const int W = 560, H = 400, cols = 4;
+            std::vector<uint8_t> rgb(size_t(W / 2) * cols * size_t(H / 2) * 3 * 3);
+            const int sheetW = W / 2 * cols;
+            for (int f = 0; f < 12; ++f) {
+                const float t = std::min(1.0f, f / 8.0f);
+                TacticsBox sp = inside;
+                const int z = int(startZ + (inside.z - startZ) * t);
+                sp.z = z, sp.ez = z + 4;
+                if (z > rb.ez) sp.y = 0, sp.ey = 9;  // outside: on the ground
+                fader.step(tacticsCutaway(map, types, buildTacticsOccluders(map, types), sp), 0.1f);
+                RgbaImage mk;
+                int ax, ay, bx2, by2, tx, ty, lx, ly;
+                tacticsWorldToScreen(sp.x, sp.ey, sp.ez, &ax, &ay);
+                tacticsWorldToScreen(sp.ex, sp.y, sp.z, &bx2, &by2);
+                tacticsWorldToScreen(sp.x, sp.ey, sp.z, &tx, &ty);
+                tacticsWorldToScreen(sp.ex, sp.y, sp.ez, &lx, &ly);
+                mk.left = std::min(ax, bx2), mk.top = ty, mk.width = std::max(ax, bx2) - mk.left, mk.height = ly - ty;
+                mk.pixels.assign(size_t(mk.width) * mk.height, Rgba{220, 40, 40, 255});
+                std::vector<TacticsSceneItem> items;
+                size_t k = 0;
+                for (size_t i = 0; i < map.placed.size(); ++i) {
+                    if (!art[size_t(map.placed[i].tile)]) continue;
+                    TacticsSceneItem it = scene[k++];
+                    it.alpha = fader.at(i);
+                    it.inHole = fader.inHole[i];
+                    items.push_back(it);
+                }
+                items.push_back({sp, &mk, mk.left, mk.top});
+                int vx, vy;
+                tacticsWorldToScreen((inside.x + inside.ex) / 2, 0, (inside.z + startZ) / 2, &vx, &vy);
+                RgbaImage view;
+                view.left = vx - W / 2, view.top = vy - H / 2 - 40, view.width = W, view.height = H;
+                view.pixels.assign(size_t(W) * H, Rgba{0, 0, 0, 255});
+                const TacticsSeeThrough hole{mk.left + mk.width / 2, mk.top + mk.height / 2, 70};
+                drawTacticsScene(view, items, &hole);
+                const int px = f % cols * (W / 2), py = f / cols * (H / 2);
+                for (int y = 0; y < H / 2; ++y)
+                    for (int x = 0; x < W / 2; ++x) {
+                        const Rgba a = view.pixels[size_t(y * 2) * W + x * 2], b2 = view.pixels[size_t(y * 2 + 1) * W + x * 2 + 1];
+                        uint8_t* o = &rgb[(size_t(py + y) * sheetW + px + x) * 3];
+                        o[0] = uint8_t((a.r + b2.r) / 2), o[1] = uint8_t((a.g + b2.g) / 2), o[2] = uint8_t((a.b + b2.b) / 2);
+                    }
+            }
+            std::FILE* f = std::fopen(argv[3], "wb");
+            if (!f) return 1;
+            std::fprintf(f, "P6\n%d %d\n255\n", sheetW, H / 2 * 3);
+            std::fwrite(rgb.data(), 1, size_t(sheetW) * (H / 2 * 3) * 3, f);
+            std::fclose(f);
+            return 0;
+        }
         // The player: a red pillar the size of their box.
         static RgbaImage marker;
         int ax, ay, bx2, by2, tx, ty;
@@ -139,7 +195,7 @@ int main(int argc, char** argv) {
             for (size_t i = 0; i < map.placed.size(); ++i) {
                 if (!art[size_t(map.placed[i].tile)]) continue;
                 TacticsSceneItem it = scene[k++];
-                if (panel == 1) it.alpha = alpha[i];
+                if (panel == 1) it.alpha = alpha[i], it.inHole = alpha[i] == kTacticsFaded;
                 items.push_back(it);
             }
             items.push_back({spectator, &marker, marker.left, marker.top});

@@ -561,12 +561,12 @@ void drawTacticsScene(RgbaImage& out, const std::vector<TacticsSceneItem>& items
             for (int y = std::max(sy0, oy); y < std::min(sy1, oy + img.height); ++y)
                 for (int x = std::max(sx0, ox); x < std::min(sx1, ox + img.width); ++x) {
                     Rgba p = img.pixels[size_t(y - oy) * img.width + (x - ox)];
-                    if (it.alpha == kTacticsFaded && hole) {
+                    if (it.inHole && hole && it.alpha < 255) {
                         // Inside the circle: faded at its middle half, easing out to the edge.
                         const float dx = float(x + out.left - hole->x), dy = float(y + out.top - hole->y);
                         const float d = std::sqrt(dx * dx + dy * dy) / float(hole->radius);
                         const float k = d <= 0.5f ? 0.0f : d >= 1.0f ? 1.0f : (d - 0.5f) / 0.5f;
-                        const float a = kTacticsFaded / 255.0f + (1.0f - kTacticsFaded / 255.0f) * k;
+                        const float a = it.alpha / 255.0f + (1.0f - it.alpha / 255.0f) * k;
                         p.a = uint8_t(p.a * a);
                     } else if (it.alpha < 255) {
                         p.a = uint8_t(p.a * it.alpha / 255);
@@ -709,6 +709,23 @@ std::vector<uint8_t> tacticsCutaway(const TacticsMap& map, const std::vector<Tac
         alpha[i] = kTacticsFaded;
     }
     return alpha;
+}
+
+void TacticsFader::step(const std::vector<uint8_t>& target, float seconds, float fadeSeconds) {
+    if (alpha.size() != target.size()) {
+        alpha.assign(target.begin(), target.end());
+        inHole.assign(target.size(), false);
+        for (size_t i = 0; i < target.size(); ++i) inHole[i] = target[i] == kTacticsFaded;
+        return;
+    }
+    const float move = fadeSeconds > 0 ? 255.0f * seconds / fadeSeconds : 255.0f;
+    for (size_t i = 0; i < target.size(); ++i) {
+        const float t = target[i];
+        if (target[i] == kTacticsFaded) inHole[i] = true;
+        else if (target[i] == 0) inHole[i] = false;
+        alpha[i] = alpha[i] < t ? std::min(t, alpha[i] + move) : std::max(t, alpha[i] - move);
+        if (alpha[i] >= 255.0f) inHole[i] = false;
+    }
 }
 
 }  // namespace canaveral

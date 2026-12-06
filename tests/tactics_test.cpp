@@ -53,6 +53,20 @@ int main() {
     CHECK(inside[8] == 255);
     CHECK(inside[2] == kTacticsFaded);
     CHECK(inside[1] == 255 && inside[0] == 255);
+    // Fading: from outside to inside the roof goes over 0.3 s, not at once; the front wall keeps its circle.
+    TacticsFader fade;
+    fade.step(outside, 0.0f);
+    CHECK(fade.at(5) == 255);
+    fade.step(inside, 0.1f);
+    CHECK(fade.at(5) > 150 && fade.at(5) < 255);  // a third of the way
+    CHECK(fade.inHole[2] && !fade.inHole[5]);
+    fade.step(inside, 0.1f);
+    fade.step(inside, 0.1f);
+    CHECK(fade.at(5) == 0 && fade.at(2) == kTacticsFaded);
+    fade.step(outside, 0.1f);  // walking out: the wall comes back through its circle
+    CHECK(fade.inHole[2] && fade.at(2) > kTacticsFaded && fade.at(2) < 255);
+    for (int k = 0; k < 5; ++k) fade.step(outside, 0.1f);
+    CHECK(fade.at(2) == 255 && !fade.inHole[2] && fade.at(5) == 255);
     if (failures) return 1;
     std::printf("tactics: ok\n");
     return 0;
