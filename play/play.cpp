@@ -115,6 +115,7 @@ struct Encounter {
     std::unique_ptr<LightMap> light;
     std::unique_ptr<Skirmish> fight;
     int areaLevel = 1;
+    std::vector<char> explored;  // hexes the hero has come near (Diablo II's automap shows only those)
 };
 
 struct Game {
@@ -159,7 +160,7 @@ struct Game {
     size_t logSeen = 0;
     int selected = 0;  // ability index into the hero's list
     bool gearOpen = false, paused = false, helpOpen = true, charOpen = false, skillsOpen = false;
-    bool menuOpen = false, logOpen = false;  // Diablo II's Esc game menu, and its message log (M)
+    bool menuOpen = false, logOpen = false, automap = false;  // Tab: Diablo II's automap overlay  // Diablo II's Esc game menu, and its message log (M)
     bool showItems = false;                  // Alt held: every drop's name, as Diablo II
     std::array<AbilityId, 8> hotkeys{};      // F1-F8, assigned by hovering an ability in the skill choice
     std::vector<std::pair<float, std::string>> history;  // every message, for the message log
@@ -647,6 +648,75 @@ struct Game {
 
     // ---- Diablo II's interface ----
 
+    // The automap (Tab), Diablo II's overlay: what the hero has come near, at half scale round him, walls in its pale
+    // lines and the edges of the walkable ground in grey; the hero a white cross, his robots and beasts green; the
+    // area's name at the top right.
+    void exploreAround() {
+        HexGrid g;
+        auto& ex = enc->explored;
+        if (ex.empty()) ex.assign(size_t(g.tileCount()), 0);
+        const HexPos c = g.posOf(enc->fight->critters()[0].tile);
+        for (int dy = -14; dy <= 14; ++dy)
+            for (int dx = -14; dx <= 14; ++dx) {
+                const HexPos p{c.x + dx, c.y + dy};
+                if (g.contains(p) && g.distance(p, c) <= 12) ex[size_t(g.tileOf(p))] = 1;
+            }
+    }
+    void drawAutomap(Image& frame) {
+        HexGrid g;
+        const LevelElevation& le = enc->level.elevations[size_t(enc->elevation)];
+        const ScreenPos hero = g.centerOnScreen(g.posOf(enc->fight->critters()[0].tile));
+        auto plot = [&](int tile, Rgb c, int alpha) {
+            const ScreenPos p = g.centerOnScreen(g.posOf(tile));
+            const int x = kW / 2 + (p.x - hero.x) / 2, y = kH / 2 + (p.y - hero.y) / 2;
+            // A hex at half scale is 16 x 6 pixels: a mark 8 x 3 in its middle reads as Diablo II's lines when they join.
+            for (int yy = y - 1; yy <= y + 1; ++yy)
+                for (int xx = x - 4; xx <= x + 3; ++xx) {
+                    if (xx < 0 || xx >= kW || yy < 0 || yy >= kH - 55) continue;
+                    uint8_t* o = &frame.rgb[size_t(yy * kW + xx) * 3];
+                    o[0] = uint8_t((o[0] * (256 - alpha) + c.r * alpha) >> 8);
+                    o[1] = uint8_t((o[1] * (256 - alpha) + c.g * alpha) >> 8);
+                    o[2] = uint8_t((o[2] * (256 - alpha) + c.b * alpha) >> 8);
+                }
+        };
+        for (int t = 0; t < g.tileCount(); ++t) {
+            if (!enc->explored[size_t(t)]) continue;
+            const uint8_t b = le.block[size_t(t)];
+            if (b & kBlockVoid) continue;
+            if (b & kBlockSight) {
+                plot(t, {250, 230, 170}, 230);  // a wall
+                continue;
+            }
+            if (b & kBlockMove) continue;
+            // Walkable: an edge when a neighbour can't be walked.
+            for (int d = 0; d < kHexDirCount; ++d) {
+                const HexPos n = g.neighbor(g.posOf(t), static_cast<HexDir>(d));
+                if (!g.contains(n) || (le.block[size_t(g.tileOf(n))] & kBlockMove)) {
+                    plot(t, {190, 190, 190}, 200);
+                    break;
+                }
+            }
+        }
+        if (std::getenv("CANAVERAL_AUTOMAP_DEBUG")) {
+            int ex = 0, walls = 0, blocked = 0;
+            for (int t = 0; t < g.tileCount(); ++t) ex += enc->explored[size_t(t)], walls += (le.block[size_t(t)] & kBlockSight) != 0,
+                                                       blocked += (le.block[size_t(t)] & kBlockMove) != 0;
+            std::fprintf(stderr, "automap: %d explored, %d walls, %d blocked, block size %zu\n", ex, walls, blocked, le.block.size());
+        }
+        for (size_t k = 1; k < enc->fight->critters().size(); ++k) {
+            const Critter& c = enc->fight->critters()[k];
+            if (c.summoner == 0 && c.fighting()) plot(c.tile, d2::kGreen, 256);
+        }
+        // The hero: a small white cross.
+        const int cx = kW / 2, cy = kH / 2;
+        ui.fill(frame, cx - 3, cy, 7, 1, {255, 255, 255});
+        ui.fill(frame, cx, cy - 3, 1, 7, {255, 255, 255});
+        const std::string area = enc->title.substr(0, enc->title.find(','));
+        ui.text(frame, kW - 16 - ui.width(area), 8, area, d2::kGold);
+        ui.text(frame, kW - 16 - ui.width("Area level " + std::to_string(enc->areaLevel), true), 28,
+                "Area level " + std::to_string(enc->areaLevel), d2::kWhite, true);
+    }
+
     const Frm* inventoryArt(int32_t pid) {
         const ItemProto* p = items.byPid(pid);
         if (!p || p->inventoryFid < 0) return nullptr;
@@ -1051,7 +1121,7 @@ struct Game {
                                "F1-F8: skill hotkeys    Mouse wheel: previous / next skill",
                                "1-4: use belt (1: stimpak)",
                                "I or B: inventory    C or A: character    T: skill tree (speed bar for now)",
-                               "M: message log    N: clear messages    Space: clear screen",
+                               "M: message log    N: clear messages    Space: clear screen    Tab: automap",
                                "H: help    Esc: game menu (next encounter, exit)",
                                "",
                                "Elites: blue champions, gold uniques, orange legendary.",
@@ -1171,6 +1241,7 @@ int main(int argc, char** argv) {
         present();
         SDL_Delay(16);
     }
+    if (const char* seed = std::getenv("CANAVERAL_SEED")) game.rng.seed(unsigned(std::atoi(seed)));  // testing
     if (!game.makeHero(chosen)) return 1;
     {
         const auto l = game.usable(game.heroCritter());
@@ -1234,6 +1305,7 @@ int main(int argc, char** argv) {
                     if (k == SDLK_s || k == SDLK_t) game.skillsOpen = !game.skillsOpen;
                     if (k == SDLK_h) game.helpOpen = !game.helpOpen;
                     if (k == SDLK_m) game.logOpen = !game.logOpen;
+                    if (k == SDLK_TAB) game.automap = !game.automap;
                     if (k == SDLK_n) game.messages.clear();
                     if (k == SDLK_SPACE) game.gearOpen = game.helpOpen = game.charOpen = game.skillsOpen = game.logOpen = false;
                     if (k == SDLK_r) {
@@ -1295,6 +1367,7 @@ int main(int argc, char** argv) {
                 const int phase = int(SDL_GetTicks() / 6000) % 7;
                 game.gearOpen = phase == 1, game.charOpen = phase == 2, game.skillsOpen = phase == 3;
                 game.menuOpen = phase == 4, game.logOpen = phase == 5, game.helpOpen = phase == 6, game.showItems = true;
+                game.automap = phase == 0;
                 mx = phase == 1 ? kW - 400 + 18 + 15 : phase == 3 ? kW - 165 - 30 : 400, my = phase == 1 ? 60 + 255 + 15 : phase == 3 ? kH - 80 : 300;
             }
             // The inventory phase also moves a piece: up from the pack, into the weapon box, back to the pack.
@@ -1456,6 +1529,8 @@ int main(int argc, char** argv) {
         // Drawing: the world, then Diablo II's interface over it.
         game.subTick = acc;
         game.drawWorld(frame, hover);
+        game.exploreAround();
+        if (game.automap) game.drawAutomap(frame);
         if (game.charOpen) game.drawCharacter(frame);
         if (game.gearOpen) game.drawInventory(frame, mx, my);
         game.drawPanel(frame, mx, my);
