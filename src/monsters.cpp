@@ -15,34 +15,35 @@ const char* monsterClassName(MonsterClass c) {
 namespace {
 
 using D = DamageType;
-// Resistances in Fallout's damage order: normal, laser, fire, plasma, electrical, EMP, explosion.
+// Resistances in Fallout's damage order: normal, laser, fire, plasma, electrical, EMP, explosion. Life at level 1 is
+// set so a level-matched character's weapon kills a common monster in two or three hits, as in Diablo II's Normal.
 const MonsterStats kStats[] = {
     // Brawler: raiders, thugs and tribals with fists, knives and clubs.
-    {MonsterClass::Brawler, 28, 38, 3, 8, false, 1, 1.0f, D::Normal, Skill::Melee, 50, 10, {0, 0, 0, 0, 0, 0, 0}, 0,
+    {MonsterClass::Brawler, 14, 20, 3, 8, false, 1, 1.0f, D::Normal, Skill::Melee, 50, 10, {0, 0, 0, 0, 0, 0, 0}, 0,
      0.33f, 2},
     // Gunner: anyone who shoots.
-    {MonsterClass::Gunner, 22, 32, 5, 11, true, 8, 1.5f, D::Normal, Skill::SmallGuns, 55, 8, {0, 0, 0, 0, 0, 0, 0}, 0,
+    {MonsterClass::Gunner, 12, 18, 5, 11, true, 8, 1.5f, D::Normal, Skill::SmallGuns, 55, 8, {0, 0, 0, 0, 0, 0, 0}, 0,
      0.35f, 7},
     // Beast: dogs, rats, geckos, brahmin; quick and many.
-    {MonsterClass::Beast, 14, 22, 2, 6, false, 1, 0.8f, D::Normal, Skill::Unarmed, 50, 14, {0, 0, -10, 0, 0, 0, 0}, 0,
+    {MonsterClass::Beast, 8, 12, 2, 6, false, 1, 0.8f, D::Normal, Skill::Unarmed, 50, 14, {0, 0, -10, 0, 0, 0, 0}, 0,
      0.25f, 0},
     // Insect: radscorpions, ants, mantises; hard shells, stings that poison.
-    {MonsterClass::Insect, 24, 38, 4, 9, false, 1, 1.0f, D::Normal, Skill::Unarmed, 50, 18, {20, 0, -25, 0, 0, 0, 0},
+    {MonsterClass::Insect, 12, 18, 4, 9, false, 1, 1.0f, D::Normal, Skill::Unarmed, 50, 18, {20, 0, -25, 0, 0, 0, 0},
      50, 0.35f, 0},
     // Mutant: super mutants, big and armoured by their skin, with heavy guns.
-    {MonsterClass::Mutant, 70, 90, 8, 16, true, 7, 1.8f, D::Normal, Skill::BigGuns, 55, 15, {20, 20, 20, 10, 0, 0, 10},
+    {MonsterClass::Mutant, 40, 50, 8, 16, true, 7, 1.8f, D::Normal, Skill::BigGuns, 55, 15, {20, 20, 20, 10, 0, 0, 10},
      30, 0.4f, 8},
     // Ghoul: hard to kill, can't be poisoned, burn easily.
-    {MonsterClass::Ghoul, 30, 42, 4, 9, false, 1, 1.0f, D::Normal, Skill::Melee, 50, 10, {0, 0, -25, 0, 0, 0, 0}, 100,
+    {MonsterClass::Ghoul, 16, 22, 4, 9, false, 1, 1.0f, D::Normal, Skill::Melee, 50, 10, {0, 0, -25, 0, 0, 0, 0}, 100,
      0.35f, 0},
     // Robot: lasers; shrug off bullets, fire and lasers, short out to electricity and EMP, never poisoned.
-    {MonsterClass::Robot, 55, 75, 7, 14, true, 8, 1.5f, D::Laser, Skill::EnergyWeapons, 60, 20,
+    {MonsterClass::Robot, 30, 40, 7, 14, true, 8, 1.5f, D::Laser, Skill::EnergyWeapons, 60, 20,
      {30, 40, 50, 20, -50, -100, 10}, 100, 0.4f, 0},
     // Deathclaw: the worst thing in the wasteland.
-    {MonsterClass::Deathclaw, 120, 150, 15, 30, false, 1, 1.0f, D::Normal, Skill::Unarmed, 70, 25,
+    {MonsterClass::Deathclaw, 70, 90, 15, 30, false, 1, 1.0f, D::Normal, Skill::Unarmed, 70, 25,
      {40, 30, 30, 30, 20, 0, 20}, 40, 0.25f, 0},
     // Plant: spore plants; rooted, spit at range, burn.
-    {MonsterClass::Plant, 18, 28, 3, 7, true, 4, 1.4f, D::Normal, Skill::Throwing, 50, 5, {0, 0, -50, 0, 0, 0, 0}, 100,
+    {MonsterClass::Plant, 10, 14, 3, 7, true, 4, 1.4f, D::Normal, Skill::Throwing, 50, 5, {0, 0, -50, 0, 0, 0, 0}, 100,
      99.0f, 0},
 };
 
@@ -109,7 +110,8 @@ Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng) 
     c.weaponArt = m.weaponArt;
     // Stings and spores poison (over 4 seconds, as the poison affix does).
     if (cls == MonsterClass::Insect || cls == MonsterClass::Plant) {
-        const int lo = std::max(1, int(2 * damageMul + 0.5f)), hi = std::max(lo, int(5 * damageMul + 0.5f));
+        // Light at first (a pack of eight stings a lot): 1-3 over the four seconds, growing with damage.
+        const int lo = std::max(1, int(1 * damageMul + 0.5f)), hi = std::max(lo, int(3 * damageMul + 0.5f));
         c.weapon.loot.add(Property::PoisonDamage, lo, hi);
     }
     c.training = {};

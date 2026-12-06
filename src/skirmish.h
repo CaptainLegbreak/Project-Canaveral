@@ -58,6 +58,8 @@ struct Critter {
     // Running effects of gear: bleeding and burning (damage per second, seconds left), slowed, frightened, Furious
     // stacks, the once-a-fight saves, and when it last moved (Cavalier's, Sentinel's, Chameleon).
     float dotPerSecond = 0, dotSeconds = 0, slowSeconds = 0, fearSeconds = 0, regenCarry = 0, lastMoved = -100;
+    // Poison, Diablo II's way: it doesn't stack; a stronger poison replaces a weaker one, an equal one runs longer.
+    float poisonPerSecond = 0, poisonSeconds = 0;
     int furiousTarget = -1, furiousStacks = 0;
     bool lifeSavingUsed = false, autoStimUsed = false;
     // Elites (elites.h): champion, unique or legendary; a radiation aura's damage per second to foes within two hexes

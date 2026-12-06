@@ -410,7 +410,11 @@ void Skirmish::attack(int i, int t) {
         if (wl[P::Irradiated] && o.kind != CreatureKind::Robot) afflict(t, wl[P::Irradiated], 5.0f);
         if (wl.hi[size_t(P::PoisonDamage)] > 0 && o.kind != CreatureKind::Robot) {
             const int poison = rollRange(wl.lo[size_t(P::PoisonDamage)], wl.hi[size_t(P::PoisonDamage)]);
-            afflict(t, poison * (100 - std::clamp(o.gear[P::PoisonResist], 0, 90)) / 100, 4.0f);
+            const float rate = poison * (100 - std::clamp(o.gear[P::PoisonResist], 0, 90)) / 100.0f / 4.0f;
+            if (rate >= o.poisonPerSecond || o.poisonSeconds <= 0) {
+                o.poisonPerSecond = rate;
+                o.poisonSeconds = 4.0f;
+            }
         }
         // Control: slowed (frost, Kneecapper), frightened, staggered, knocked back.
         if (wl[P::Slow] && rollPercent(wl[P::Slow], rng_)) o.slowSeconds = 3.0f;
@@ -678,6 +682,10 @@ void Skirmish::step() {
             if (c.dotSeconds > 0) {
                 c.dotSeconds -= kTick;
                 c.regenCarry -= c.dotPerSecond * kTick;
+            }
+            if (c.poisonSeconds > 0) {
+                c.poisonSeconds -= kTick;
+                c.regenCarry -= c.poisonPerSecond * kTick;
             }
             // A glowing one's radiation aura burns every foe within two hexes.
             if (c.auraPerSecond > 0 && c.fighting()) {
