@@ -13,6 +13,7 @@
 // the way is fought, at the hour it happens (by night the map is dark).
 // "sneak": the player sneaks (Sneak 80) to the far end of the map's walkable ground and fights only if found and hurt.
 #include "../src/aipackets.h"
+#include "../src/balance.h"
 #include "../src/character.h"
 #include "../src/dialogue.h"
 #include "../src/encounters.h"
@@ -56,6 +57,7 @@ int main(int argc, char** argv) {
     std::string mapName = argv[2];
     EncounterLibrary encounters;
     const EncounterEntry* rolled = nullptr;
+    const EncounterTable* areaTable = nullptr;  // the table the encounter came from: its area level
     EncounterContext ectx;
     ectx.playerLevel = 4;
     std::vector<int> globals;
@@ -112,6 +114,7 @@ int main(int argc, char** argv) {
         }
         // Fallout rolls d100 against the entries' chances in order, skipping those whose conditions fail.
         for (int tries = 0; tries < 20 && !rolled; ++tries) rolled = rollTable(*t, ectx, erng);
+        areaTable = t;
         const std::string lookup = t->maps[std::uniform_int_distribution<size_t>(0, t->maps.size() - 1)(erng)];
         mapName = mapFileFor(mapsTxt, lookup);
         for (char& ch : mapName) ch = char(std::toupper(static_cast<unsigned char>(ch)));
@@ -140,6 +143,15 @@ int main(int argc, char** argv) {
     packets.load(*master);
     std::map<int32_t, const CritterProto*> byPid;
     for (const CritterProto& c : crits.critters()) byPid[c.pid] = &c;
+    // Diablo II's area level: an encounter's monsters all fight at its table's level (monsters.h).
+    int areaLevel = 0;
+    if (areaTable) {
+        areaLevel = encounters.areaLevel(*areaTable, [&](int pid) {
+            auto it = byPid.find(pid);
+            return it == byPid.end() ? 1 : std::max(1, monsterLevel(it->second->experience));
+        });
+        std::printf("area level %d\n", areaLevel);
+    }
 
     // The hero.
     int32_t heroFid = -1, companionFid = -1;
@@ -407,7 +419,7 @@ int main(int argc, char** argv) {
                 const int away = sc.distance > 0 ? sc.distance : distance + 3;
                 const auto at = placeGroup(one, 1, hero.tile, away, freeHex, erng);
                 if (at.empty()) continue;
-                Critter c = makeMonster(*it->second, monsterClassFor(*it->second), monsterRng);
+                Critter c = makeMonster(*it->second, monsterClassFor(*it->second), monsterRng, areaLevel);
                 if (!r.objectArt(c.fid)) continue;
                 c.tile = at[0];
                 taken.push_back(c.tile);
@@ -430,7 +442,7 @@ int main(int argc, char** argv) {
                     carried.inventory.push_back(h);
                 }
                 const int heldArt = carriedWeaponAnimation(carried, items);
-                Critter c = makeMonster(*it->second, monsterClassFor(*it->second, heldArt), monsterRng);
+                Critter c = makeMonster(*it->second, monsterClassFor(*it->second, heldArt), monsterRng, areaLevel);
                 if (heldArt >= 5 && c.weaponArt) c.weaponArt = c.weapon.animationCode = heldArt;
                 if (!r.objectArt(c.fid)) continue;
                 c.tile = tiles[k];

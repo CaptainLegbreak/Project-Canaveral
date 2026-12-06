@@ -79,13 +79,15 @@ MonsterClass monsterClassFor(const CritterProto& p, int carried) {
     return carried >= 5 ? MonsterClass::Gunner : MonsterClass::Brawler;
 }
 
-Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng) {
+Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng, int areaLevel) {
     const MonsterStats& m = monsterStats(cls);
     Critter c;
     c.name = p.name;
     for (int i = 0; i < kStatCount; ++i) c.special.values[i] = std::clamp(p.special[i], kStatMin, kStatMax);
     c.experience = p.experience;
-    c.level = std::max(1, monsterLevel(p.experience));
+    c.level = areaLevel > 0 ? areaLevel : std::max(1, monsterLevel(p.experience));
+    // Experience follows the level it fights at (Diablo II pays by monster level).
+    if (areaLevel > 0) c.experience = std::max(1, p.experience * areaLevel / std::max(1, monsterLevel(p.experience)));
     c.kind = creatureKindFromKillType(p.killType);
     c.fid = p.fid;
     const int l = c.level;

@@ -44,7 +44,8 @@ MonsterClass monsterClassFor(const CritterProto& p, int carriedWeaponAnimation =
 
 // The fighter: its prototype's name, SPECIAL (for its senses and speed), art, experience and level (from its
 // experience, balance.h), with its kind's attack, life, defense and resistances at that level; nothing carried.
-Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng);
+// `areaLevel` > 0: Diablo II's area level, which every monster in the area fights at instead of its own.
+Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng, int areaLevel = 0);
 
 // The weapon animation code of the best weapon a placed critter carries on the map (for monsterClassFor); 0 none.
 int carriedWeaponAnimation(const MapObject& placed, const ItemLibrary& items);

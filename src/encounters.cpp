@@ -354,4 +354,19 @@ SpawnedCritter EncounterLibrary::spawn(const EncounterCritter& c, std::mt19937& 
     return s;
 }
 
+int EncounterLibrary::areaLevel(const EncounterTable& t, const std::function<int(int pid)>& levelOf) const {
+    double sum = 0;
+    int entries = 0;
+    for (const EncounterEntry& e : t.entries) {
+        double lv = 0;
+        int n = 0;
+        for (const EncounterPart& part : e.parts)
+            if (const EncounterGroup* g = group(part.group))
+                for (const EncounterCritter& c : g->critters)
+                    if (!c.dead && (uint32_t(c.pid) >> 24) == 1) lv += levelOf(c.pid), ++n;
+        if (n) sum += lv / n, ++entries;
+    }
+    return entries ? std::max(1, int(sum / entries + 0.5)) : 1;
+}
+
 }  // namespace canaveral

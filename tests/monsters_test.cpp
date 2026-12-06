@@ -55,6 +55,9 @@ int main() {
     CHECK(makeMonster(proto("Spore Plant", 14, 1, 10), MonsterClass::Plant, rng).secondsPerHex > 10);
     CHECK(makeMonster(scorpion, MonsterClass::Insect, rng).weapon.loot.has(Property::PoisonDamage));
     CHECK(!g.weapon.loot.has(Property::PoisonDamage));
+    // Area level: a rat in a level-20 area is a level-20 rat.
+    const Critter rat = makeMonster(proto("Rat", 7, 1, 5), MonsterClass::Beast, rng, 20);
+    CHECK(rat.level == 20 && rat.maxHitPoints > 40 && rat.experience > 5);
     if (failures) return 1;
     std::printf("monsters: ok\n");
     return 0;
