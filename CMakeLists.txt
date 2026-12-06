@@ -15,6 +15,7 @@ add_library(canaveral_core STATIC
     src/walker.cpp
     src/ziparchive.cpp
     src/tactics.cpp
+    src/tacticsanim.cpp
     src/roofs.cpp
     src/level.cpp
     src/lighting.cpp
@@ -79,6 +80,9 @@ target_link_libraries(tactics_tiles canaveral_core)
 # Draws a Tactics mission map: tactics_map <core> <mission .mis path> <out.ppm> [shrink]
 add_executable(tactics_map tests/tactics_map.cpp)
 target_link_libraries(tactics_map canaveral_core)
+# A Tactics character doing each action: tactics_anims <spr-character_0.bos> <sprite> <out.ppm> [weapon] [stance]
+add_executable(tactics_anims tests/tactics_anims.cpp)
+target_link_libraries(tactics_anims canaveral_core)
 add_executable(tactics_test tests/tactics_test.cpp)
 target_link_libraries(tactics_test canaveral_core)
 add_test(NAME tactics COMMAND tactics_test)

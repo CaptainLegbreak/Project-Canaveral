@@ -1,8 +1,10 @@
 // The Tactics drawing order and the cutaway on a made-up house: a floor, four walls, a roof and a chimney on it, with
 // a second house's roof next door.
 #include "../src/tactics.h"
+#include "../src/tacticsanim.h"
 
 #include <cstdio>
+#include <string>
 
 using namespace canaveral;
 
@@ -67,6 +69,28 @@ int main() {
     CHECK(fade.inHole[2] && fade.at(2) > kTacticsFaded && fade.at(2) < 255);
     for (int k = 0; k < 5; ++k) fade.step(outside, 0.1f);
     CHECK(fade.at(2) == 255 && !fade.inHole[2] && fade.at(5) == 255);
+    // Animations: a character with some of Tactics' sequences.
+    TacticsSprite guy;
+    for (const char* n : {"StandBreathe", "StandBreatheRifle", "StandWalk", "StandWalkRifle", "StandRun",
+                          "StandAttackRifleSingle", "StandAttackRifleBurst", "StandAttackPistolSingle",
+                          "CrouchAttackRifleSingle", "CrouchWalk", "StandAttackClubSwing", "StandAttackUnarmedOne",
+                          "StandRecoil", "Death", "DeathMelt", "DeathRiddled"})
+        guy.sequences.push_back({n, {0}, 0});
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Idle, 7) == "StandBreatheRifle");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Idle, 5) == "StandBreathe");  // no pistol pose
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Walk, 7) == "StandWalkRifle");
+    CHECK(tacticsSequence(guy, TacticsStance::Crouch, TacticsAction::Walk, 7) == "CrouchWalk");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::AttackBurst, 7) == "StandAttackRifleBurst");
+    CHECK(tacticsSequence(guy, TacticsStance::Crouch, TacticsAction::AttackBurst, 7) == "CrouchAttackRifleSingle");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::AttackSingle, 6) == "StandAttackRifleSingle");  // SMG
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::AttackSingle, 3) == "StandAttackClubSwing");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::AttackSingle, 0) == "StandAttackUnarmedOne");
+    CHECK(tacticsSequence(guy, TacticsStance::Prone, TacticsAction::Hit, 7) == "StandRecoil");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Die, 7, DamageType::Plasma) == "DeathMelt");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Die, 7, DamageType::Fire) == "Death");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Die, 7, DamageType::Normal, true) == "DeathRiddled");
+    CHECK(tacticsSequence(guy, TacticsStance::Stand, TacticsAction::Pickup, 7).empty());
+    CHECK(std::string(tacticsWeaponKind(9)) == "Minigun" && std::string(tacticsWeaponKind(0)).empty());
     if (failures) return 1;
     std::printf("tactics: ok\n");
     return 0;
