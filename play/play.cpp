@@ -227,7 +227,9 @@ struct Game {
         return -1;
     }
 
+    int buildIndex = 0;
     bool makeHero(int which) {
+        buildIndex = which;
         build = kBuilds[which];
         Special sp;
         sp[Stat::Strength] = build.str;
@@ -644,6 +646,90 @@ struct Game {
             if (c.immunity >= 0) sub += std::string(sub.empty() ? "" : ", ") + "Immune to " + damageTypeName(DamageType(c.immunity));
             if (!sub.empty()) ui.centred(frame, kW / 2, y + 22, sub, d2::kWhite, true);
         }
+    }
+
+    // ---- Saving, Diablo II's way: the character is kept when the game is left (Save and Exit, or closing it) and
+    // offered again at the start. One text file in the user's settings folder: the build, experience, caps,
+    // stimpaks, every carried piece with its affixes, what is worn where, the weapon sets, the hotkeys and the pack.
+    static std::string savePath() {
+        std::string dir = ".";
+        if (char* p = SDL_GetPrefPath("Canaveral", "Prototype")) dir = p, SDL_free(p);
+        return dir + "/canaveral.sav";
+    }
+    void save() const {
+        std::ofstream f(savePath());
+        if (!f) return;
+        f << "canaveral-save 1\n" << buildIndex << ' ' << pc.progress().experience << ' ' << caps << ' '
+          << (enc ? enc->fight->critters()[0].stimpaks : stimpaks) << ' ' << activeSet << ' ' << weaponSets[0] << ' ' << weaponSets[1]
+          << ' ' << pc.wieldedGear() << ' ' << pc.wornGear() << '\n';
+        for (AbilityId h : hotkeys) f << int(h) << ' ';
+        f << '\n' << pc.gear().size() << '\n';
+        for (size_t k = 0; k < pc.gear().size(); ++k) {
+            const LootItem& it = pc.gear()[k];
+            f << it.pid << ' ' << it.armor << ' ' << it.slot << ' ' << int(it.quality) << ' ' << it.itemLevel << ' ' << it.properties.size();
+            for (const ItemProperty& p : it.properties) f << ' ' << int(p.property) << ' ' << p.min << ' ' << p.max;
+            auto pos = gridPos.find(int(k));
+            f << ' ' << (pos == gridPos.end() ? -1 : pos->second.first) << ' ' << (pos == gridPos.end() ? -1 : pos->second.second) << '\n'
+              << it.name << '\n' << it.base << '\n';
+        }
+        for (int slot : {int(kHead), int(kNeck), int(kHand), int(kFeet), int(kCharm), int(kRing), int(kRingSecond)})
+            f << slot << ' ' << pc.accessoryIn(slot) << ' ';
+        f << '\n';
+    }
+    // The saved character's summary for the start screen ("" when there is none).
+    static std::string savedSummary() {
+        std::ifstream f(savePath());
+        std::string magic;
+        int version = 0, b = 0, xp = 0;
+        if (!(f >> magic >> version >> b >> xp) || magic != "canaveral-save" || b < 0 || b >= int(std::size(kBuilds))) return "";
+        int level = 1;
+        while (experienceForLevel(level + 1) <= xp) ++level;
+        return std::string(kBuilds[b].title) + ", level " + std::to_string(level);
+    }
+    bool loadSaved() {
+        std::ifstream f(savePath());
+        std::string magic;
+        int version = 0, b = 0, xp = 0, st = 0, wg = -1, ag = -1;
+        if (!(f >> magic >> version >> b >> xp >> caps >> st >> activeSet >> weaponSets[0] >> weaponSets[1] >> wg >> ag) ||
+            magic != "canaveral-save" || b < 0 || b >= int(std::size(kBuilds)))
+            return false;
+        if (!makeHero(b)) return false;
+        pc.addExperience(std::max(0, xp - pc.progress().experience));
+        stimpaks = st;
+        for (AbilityId& h : hotkeys) {
+            int v = 0;
+            f >> v;
+            h = AbilityId(std::clamp(v, 0, int(AbilityId::Count)));
+        }
+        size_t n = 0;
+        f >> n;
+        for (size_t k = 0; k < n && f; ++k) {
+            LootItem it;
+            int armor = 0, quality = 0, gx = -1, gy = -1;
+            size_t props = 0;
+            f >> it.pid >> armor >> it.slot >> quality >> it.itemLevel >> props;
+            it.armor = armor != 0;
+            it.quality = Quality(std::clamp(quality, 0, 4));
+            for (size_t q = 0; q < props && f; ++q) {
+                ItemProperty p;
+                int prop = 0;
+                f >> prop >> p.min >> p.max;
+                p.property = Property(prop);
+                it.properties.push_back(p);
+            }
+            f >> gx >> gy;
+            f.ignore(1, '\n');
+            std::getline(f, it.name);
+            std::getline(f, it.base);
+            pc.take(it);
+            if (gx >= 0 && gy >= 0) gridPos[int(k)] = {gx, gy};
+        }
+        if (wg >= 0) pc.wieldGear(wg);
+        if (ag >= 0) pc.wearGear(ag);
+        int slot = 0, g = -1;
+        while (f >> slot >> g)
+            if (g >= 0) pc.wearAccessoryIn(g, slot);
+        return true;
     }
 
     // ---- Diablo II's interface ----
@@ -1147,7 +1233,7 @@ struct Game {
 
     // Diablo II's Esc menu: its entries in its big font, centred; returns the one under the mouse.
     int drawMenu(Image& frame, int mx, int my) {
-        const char* entries[] = {"NEXT ENCOUNTER", "EXIT GAME", "RETURN TO GAME"};
+        const char* entries[] = {"NEXT ENCOUNTER", "SAVE AND EXIT GAME", "RETURN TO GAME"};
         ui.shade(frame, 0, 0, kW, kH, 140);
         int over = -1;
         for (int k = 0; k < 3; ++k) {
@@ -1232,7 +1318,9 @@ int main(int argc, char** argv) {
     int chosen = autoEnv ? std::clamp(std::atoi(autoEnv) - 1, 0, 7) : -1;
     float autoClock = 0, nextShot = 1.0f;
     int shotCount = 0, mx = 0, my = 0;
-    while (chosen < 0) {
+    const std::string saved = autoEnv ? "" : Game::savedSummary();
+    bool resume = autoEnv && std::getenv("CANAVERAL_RESUME");  // testing: continue the saved character
+    while (chosen < 0 && !resume) {
         SDL_Event ev;
         int click = -1;
         while (SDL_PollEvent(&ev)) {
@@ -1240,12 +1328,18 @@ int main(int argc, char** argv) {
             if (ev.type == SDL_MOUSEMOTION) mx = ev.motion.x, my = ev.motion.y;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym >= SDLK_1 && ev.key.keysym.sym <= SDLK_8) chosen = ev.key.keysym.sym - SDLK_1;
             if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) return 0;
-            if (ev.type == SDL_MOUSEBUTTONDOWN) click = (ev.button.y - 200) / 40;
+            if (ev.type == SDL_KEYDOWN && (ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_c) && !saved.empty()) resume = true;
+            if (ev.type == SDL_MOUSEBUTTONDOWN) {
+                click = ev.button.y >= 200 ? (ev.button.y - 200) / 40 : -1;
+                if (!saved.empty() && ev.button.y >= 160 && ev.button.y < 190) resume = true;
+            }
         }
         if (click >= 0 && click < 8) chosen = click;
         std::fill(frame.rgb.begin(), frame.rgb.end(), uint8_t(0));
         game.ui.exocet.draw(frame, kW / 2 - game.ui.exocet.width("FALLOUT CANAVERAL") / 2, 90, "FALLOUT CANAVERAL", d2::kGold, game.ui.pal);
-        game.ui.centred(frame, kW / 2, 140, "Choose your character", d2::kWhite);
+        game.ui.centred(frame, kW / 2, 140, saved.empty() ? "Choose your character" : "Choose your character, or continue:", d2::kWhite);
+        if (!saved.empty())
+            game.ui.centred(frame, kW / 2, 166, "Continue: " + saved + "  (Enter)", my >= 160 && my < 190 ? d2::kWhite : d2::kGreen);
         const int over = (my - 200) / 40;
         for (int k = 0; k < 8; ++k) {
             const Rgb c = k == over && my >= 200 ? d2::kWhite : d2::kGrey;
@@ -1256,8 +1350,8 @@ int main(int argc, char** argv) {
         SDL_Delay(16);
     }
     if (const char* seed = std::getenv("CANAVERAL_SEED")) game.rng.seed(unsigned(std::atoi(seed)));  // testing
-    if (!game.makeHero(chosen)) return 1;
-    {
+    if (resume ? !game.loadSaved() : !game.makeHero(chosen)) return 1;
+    if (!resume) {
         const auto l = game.usable(game.heroCritter());
         for (size_t k = 0; k < l.size() && k < 8; ++k) game.hotkeys[k] = l[k];  // bound in order to start with
         for (size_t k = l.size(); k < 8; ++k) game.hotkeys[k] = AbilityId::Count;
@@ -1280,7 +1374,7 @@ int main(int argc, char** argv) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
             switch (ev.type) {
-                case SDL_QUIT: running = false; break;
+                case SDL_QUIT: game.save(); running = false; break;  // Diablo II keeps the character when the game closes
                 case SDL_MOUSEMOTION: mx = ev.motion.x, my = ev.motion.y; break;
                 case SDL_MOUSEBUTTONDOWN:
                     mx = ev.button.x, my = ev.button.y;
@@ -1336,7 +1430,7 @@ int main(int argc, char** argv) {
             Image scratch = frame;
             const int pick = game.drawMenu(scratch, mx, my);
             if (pick == 0) game.menuOpen = false, nextEncounter();
-            if (pick == 1) running = false;
+            if (pick == 1) game.save(), running = false;
             if (pick == 2) game.menuOpen = false;
             leftClick = rightClick = false;
         }
@@ -1569,9 +1663,10 @@ int main(int argc, char** argv) {
                 std::snprintf(name, sizeof name, "%s/shot%03d.ppm", shots, shotCount++);
                 writePpm(frame, name);
             }
-            if (t > 60) running = false;
+            if (t > (std::getenv("CANAVERAL_SECONDS") ? std::atof(std::getenv("CANAVERAL_SECONDS")) : 60.0)) running = false;
         }
     }
+    if (std::getenv("CANAVERAL_TEST_SAVE")) game.save();
     SDL_Quit();
     return 0;
 }
