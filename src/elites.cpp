@@ -31,6 +31,7 @@ const char* eliteRankName(EliteRank r) {
         case EliteRank::Champion: return "Champion";
         case EliteRank::Unique: return "Unique";
         case EliteRank::Legendary: return "Legendary";
+        case EliteRank::Uber: return "Uber";
     }
     return "";
 }
@@ -56,6 +57,18 @@ void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, st
     c.experience *= rank == EliteRank::Unique ? 5 : 3;
     c.weapon.loot.add(P::EnhancedDamage, 25, 25);  // every elite hits a little harder
     if (rank == EliteRank::Legendary) c.canMutate = true;
+    if (rank == EliteRank::Uber) {
+        // Diablo II's Uber Diablo: the strongest thing in the game. Its makeElite life and level so far are undone and
+        // set again from its base.
+        c.maxHitPoints = c.maxHitPoints / lifeTimes * 10;
+        c.hitPoints = c.maxHitPoints;
+        c.level = std::max(c.level, 99);
+        c.experience *= 4;
+        c.weapon.loot.add(P::EnhancedDamage, 175, 175);  // with the elite's 25: triple
+        for (int& r : c.resistance) r = std::min(95, std::max(r, 0) + 50);
+        c.packet.fleeAtHealthPercent = 0;
+        c.packet.fleesWhenOutmatched = false;
+    }
     const int lvl = std::max(1, c.level);
     for (EliteMod m : mods) switch (m) {
             case EliteMod::ExtraStrong: c.weapon.loot.add(P::EnhancedDamage, 75, 75); break;
@@ -92,7 +105,7 @@ void makeElite(Critter& c, EliteRank rank, const std::vector<EliteMod>& mods, st
             case EliteMod::Count: break;
         }
     // Hell's immunities: from level 20 an elite can't be hurt by one kind of damage.
-    if (lvl >= 20) {
+    if (lvl >= 20 && rank != EliteRank::Uber) {  // (the Uber tier resists everything by half, immune to nothing)
         static const DamageType kImmune[] = {DamageType::Normal, DamageType::Laser, DamageType::Fire, DamageType::Plasma,
                                              DamageType::Electrical};
         const DamageType t = kImmune[std::uniform_int_distribution<int>(0, 4)(rng)];
@@ -160,7 +173,7 @@ const std::vector<SuperUnique>& superUniqueList() {
         {"Mean Centaur", "The Mean Centaur", {M::Glowing, M::Vampiric}},
         {"Nasty Floater", "The Nasty Floater", {M::Glowing, M::Cursed}},
         {"Frank Horrigan", "Frank Horrigan, the Enclave's Monster",
-         {M::ExtraStrong, M::StoneSkin, M::Shielded, M::MultipleShots}},
+         {M::ExtraStrong, M::StoneSkin, M::Shielded, M::MultipleShots, M::ExtraFast}, EliteRank::Uber},
     };
     return kList;
 }
@@ -174,7 +187,7 @@ const SuperUnique* superUniqueFor(const std::string& name) {
 void makeSuperUnique(Critter& c, const SuperUnique& su, std::mt19937& rng) {
     std::vector<EliteMod> mods = su.mods;
     if (!c.weapon.ranged) mods.erase(std::remove(mods.begin(), mods.end(), EliteMod::MultipleShots), mods.end());
-    makeElite(c, EliteRank::Unique, mods, rng);
+    makeElite(c, su.rank, mods, rng);
     c.name = su.title;  // its own name, not a rolled one
 }
 
@@ -199,6 +212,7 @@ EliteDrops eliteDrops(EliteRank rank) {
         case EliteRank::Champion: return {70, 50, 0};
         case EliteRank::Unique: return {200, 150, 1};     // two drops, at least magic
         case EliteRank::Legendary: return {100, 100, 3};  // a legendary (or better), as Fallout 4's always do
+        case EliteRank::Uber: return {700, 300, 2};        // seven drops, at least rare
     }
     return {};
 }

@@ -137,6 +137,20 @@ int main() {
         CHECK(metz.name == "Metzger the Slaver" && metz.elite == int(EliteRank::Unique) && metz.maxHitPoints == 200);
         CHECK(metz.weapon.loot.has(Property::Slow));  // Cursed
     }
+    // The Uber tier: Frank Horrigan.
+    {
+        std::mt19937 r5(4);
+        Critter frank;
+        frank.name = "Frank Horrigan";
+        frank.level = 20;
+        frank.maxHitPoints = frank.hitPoints = 300;
+        const SuperUnique* su = superUniqueFor("Frank Horrigan");
+        CHECK(su && su->rank == EliteRank::Uber);
+        if (su) makeSuperUnique(frank, *su, r5);
+        CHECK(frank.elite == int(EliteRank::Uber) && frank.level >= 99 && frank.maxHitPoints == 3000);
+        CHECK(frank.resistance[size_t(DamageType::Normal)] >= 50 && frank.packet.fleeAtHealthPercent == 0);
+        CHECK(eliteDrops(EliteRank::Uber).dropPercent > eliteDrops(EliteRank::Unique).dropPercent);
+    }
     // Drops: elites drop more and better.
     CHECK(eliteDrops(EliteRank::Normal).dropPercent < eliteDrops(EliteRank::Champion).dropPercent &&
           eliteDrops(EliteRank::Unique).dropPercent >= 200 && eliteDrops(EliteRank::Legendary).minimumQuality == int(Quality::Legendary));

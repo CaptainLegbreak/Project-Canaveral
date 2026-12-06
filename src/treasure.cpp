@@ -34,6 +34,7 @@ std::vector<TreasureDrop> TreasurePool::roll(int level, EliteRank rank, int magi
         case EliteRank::Champion: picks = 2, nothing = 30; break;
         case EliteRank::Unique: picks = 5, nothing = 0; break;
         case EliteRank::Legendary: picks = 3, nothing = 10; break;
+        case EliteRank::Uber: picks = 6, nothing = 0; break;
         default: break;
     }
     const EliteDrops ed = eliteDrops(rank);
@@ -45,6 +46,14 @@ std::vector<TreasureDrop> TreasurePool::roll(int level, EliteRank rank, int magi
         return can.empty() ? -1 : can[std::uniform_int_distribution<size_t>(0, can.size() - 1)(rng)];
     };
     bool equipmentGiven = false;
+    // The Uber tier always drops its charm (Diablo II's Annihilus).
+    if (rank == EliteRank::Uber && loot_) {
+        TreasureDrop d;
+        d.item = loot_->unique("Horrigan's Mutagen");
+        d.pid = d.item.pid;
+        d.equipment = true;
+        if (d.pid >= 0) out.push_back(d), equipmentGiven = true;
+    }
     for (int k = 0; k < picks; ++k) {
         if (percent() <= nothing) continue;
         // A unique boss's first pick is always equipment (Diablo II's uniques always drop something worth having).

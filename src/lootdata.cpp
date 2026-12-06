@@ -741,6 +741,8 @@ const std::vector<UniqueItem>& uniqueList() {
             {"Freefall Legs", "Rubber Boots", 18, "FasterHitRecovery:30 FasterRun:20", "Fallout 4", "legs that never fall"},
             {"Vault City Rubber Boots", "Rubber Boots", 6, "PoisonResist:30 ResistElectrical:15", "Fallout 2", "Vault City's own"},
             // ----- Charm: badges, bobbleheads and chips -----
+            {"Horrigan's Mutagen", "Talisman", 99, "AllSpecial:2 ResistAll:15 Life:30 MagicFind:15", "Fallout 2",
+             "the FEV that made the Enclave's monster; only he carries it (Diablo II's Annihilus)"},
             {"Sheriff's Badge", "Sheriff's Badge", 8, "Charisma:2 ReduceVsHumans:10 Fear:5", "Fallout 2", "the sheriff's star from Redding"},
             {"Children of the Cathedral Badge", "COC Badge", 6, "Charisma:1 ResistLaser:10", "Fallout", "the Cathedral's badge"},
             {"Vault Boy Bobblehead: Strength", "Sheriff's Badge", 10, "Strength:1 EnhancedDamage:5", "Fallout 3", "a Vault Boy bobblehead"},

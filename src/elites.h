@@ -22,7 +22,8 @@
 
 namespace canaveral {
 
-enum class EliteRank { Normal, Champion, Unique, Legendary };
+// Uber: Diablo II's Uber Diablo tier, the one boss above every other (Frank Horrigan, the owner's ruling).
+enum class EliteRank { Normal, Champion, Unique, Legendary, Uber };
 enum class EliteMod { ExtraStrong, ExtraFast, StoneSkin, FireEnchanted, LightningEnchanted, MultipleShots, Glowing,
                       Cursed, Vampiric, Berserk, Shielded, Count };
 const char* eliteModName(EliteMod m);
@@ -43,7 +44,11 @@ struct SuperUnique {
     const char* prototype;  // the critter prototype's name, exactly
     const char* title;      // what it is called ("Metzger the Slaver")
     std::vector<EliteMod> mods;
+    EliteRank rank = EliteRank::Unique;  // Uber for the one Uber Diablo tier boss
 };
+// The Uber tier (Diablo II's Uber Diablo): at least level 99, ten times the life, triple damage, half of every kind
+// of damage resisted, never runs; it always drops its own charm (Horrigan's Mutagen, Diablo II's Annihilus) and six
+// more picks of Rare or better.
 const std::vector<SuperUnique>& superUniqueList();
 const SuperUnique* superUniqueFor(const std::string& prototypeName);  // null when it isn't one
 void makeSuperUnique(Critter& c, const SuperUnique& su, std::mt19937& rng);

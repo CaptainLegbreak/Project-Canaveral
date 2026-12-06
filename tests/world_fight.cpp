@@ -634,7 +634,7 @@ int main(int argc, char** argv) {
         if (haveFont)
             for (const Critter& c : s.critters()) {
                 if (!c.elite || !c.alive() || c.escaped()) continue;
-                static const Rgb kElite[] = {{0, 0, 0}, {110, 110, 255}, {200, 180, 120}, {255, 160, 40}};
+                static const Rgb kElite[] = {{0, 0, 0}, {110, 110, 255}, {200, 180, 120}, {255, 160, 40}, {230, 40, 40}};
                 const ScreenPos p = g.centerOnScreen(g.posOf(c.tile));
                 const std::string label = c.elite == 3 ? "* " + c.name + " *" : c.name;
                 const int x = p.x - img.origin.x - font.textWidth(label) / 2, y = p.y - img.origin.y - 80;
