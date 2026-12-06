@@ -66,6 +66,9 @@ int main() {
     CHECK(stretchAreaLevel(3.0) == 1 && stretchAreaLevel(10.0) == 40 && stretchAreaLevel(12.0) == 40);
     CHECK(stretchAreaLevel(5.0) < stretchAreaLevel(7.0) && stretchAreaLevel(7.0) < stretchAreaLevel(9.0));
     CHECK(stretchAreaLevel(5.0) <= 10);
+    // Diablo II's experience by level difference.
+    CHECK(experienceFactor(10, 10) == 1.0f && experienceFactor(10, 15) == 1.0f && experienceFactor(10, 5) == 1.0f);
+    CHECK(experienceFactor(10, 3) < 1.0f && experienceFactor(30, 1) == 0.05f && experienceFactor(5, 25) == 0.25f);
     if (failures) return 1;
     std::printf("monsters: ok\n");
     return 0;

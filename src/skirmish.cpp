@@ -223,8 +223,12 @@ void Skirmish::hurt(int victim, int attacker, int damage) {
         }
         if (attacker >= 0 && v.experience > 0 && factions_.hostile(critters_[attacker].faction, v.faction) &&
             critters_[attacker].faction != v.faction) {
-            critters_[attacker].experienceEarned += v.experience;
-            say(v.name + " dies (" + critters_[attacker].name + " earns " + std::to_string(v.experience) + " XP)");
+            // Diablo II's experience: less for monsters far below (or far above) the killer's level.
+            const Critter& k = critters_[attacker];
+            const int xp = k.character ? std::max(1, int(v.experience * experienceFactor(k.level, v.level) + 0.5f))
+                                       : v.experience;
+            critters_[attacker].experienceEarned += xp;
+            say(v.name + " dies (" + critters_[attacker].name + " earns " + std::to_string(xp) + " XP)");
         } else {
             say(v.name + " dies");
         }

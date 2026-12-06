@@ -45,4 +45,12 @@ int stretchAreaLevel(double raw) {
                       b.areaLevelMin, b.areaLevelMax);
 }
 
+float experienceFactor(int characterLevel, int monsterLevel) {
+    if (balance().rules != Rules::Diablo2) return 1.0f;
+    const int diff = monsterLevel - characterLevel;
+    if (diff > 5) return 5.0f / float(diff);
+    if (diff < -5) return std::max(0.05f, 1.0f - 0.1f * float(-diff - 5));
+    return 1.0f;
+}
+
 }  // namespace canaveral

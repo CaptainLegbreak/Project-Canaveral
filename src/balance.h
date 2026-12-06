@@ -48,6 +48,11 @@ Balance& balance();
 // under Fallout 2's.
 int stretchAreaLevel(double meanMonsterLevel);
 
+// Diablo II's experience by level difference: full for a monster within five levels of the character; less for one
+// more than five below (a tenth less for each level further, down to a twentieth); for one more than five above, the
+// share five levels' worth would give (5 / difference). Fallout 2's rules: always full.
+float experienceFactor(int characterLevel, int monsterLevel);
+
 int attackRating(int skillPercent, int level);
 int defenseRating(int armorClass, int level);
 // Diablo II's chance to hit, percent, 5..95.
