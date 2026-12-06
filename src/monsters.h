@@ -1,7 +1,8 @@
 // Fallout's people and creatures as Diablo II monsters (the owner's ruling, Dec 5): every NPC fights with set stats
 // for its kind, scaled by its level the way Diablo II's monster levels scale them, not with the weapons and armour it
-// carries. Nothing it carries is worn, wielded or dropped: what falls when it dies comes from the item pool (loot.h,
-// elites.h). Its kind decides its attack (a raider's gun, a radscorpion's sting, a robot's laser), its life, its
+// carries, with its kind's own trick (beasts make wounds bleed, mutants and robots fire bursts, deathclaws knock
+// back and crush, ghouls feed, insects and spore plants poison). Nothing it carries is worn, wielded or dropped: what
+// falls when it dies comes from the item pool (treasure.h, loot.h, elites.h). Its kind decides its attack (a raider's gun, a radscorpion's sting, a robot's laser), its life, its
 // defense and its resistances (a robot shrugs off fire and lasers but shorts out to EMP and electricity, a ghoul
 // can't be poisoned, a spore plant burns), and the elite modifiers (elites.h) add Diablo II's champions' and uniques'
 // affixes on top.

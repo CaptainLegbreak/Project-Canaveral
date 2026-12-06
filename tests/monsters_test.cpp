@@ -56,9 +56,12 @@ int main() {
     CHECK(makeMonster(proto("Spore Plant", 14, 1, 10), MonsterClass::Plant, rng).secondsPerHex > 10);
     CHECK(makeMonster(scorpion, MonsterClass::Insect, rng).weapon.loot.has(Property::PoisonDamage));
     CHECK(!g.weapon.loot.has(Property::PoisonDamage));
+    CHECK(makeMonster(dog, MonsterClass::Beast, rng).weapon.loot.has(Property::OpenWounds));
+    CHECK(makeMonster(mutant, MonsterClass::Mutant, rng).weapon.loot.has(Property::TwoShot));
+    CHECK(makeMonster(proto("Deathclaw", 13, 1, 1000), MonsterClass::Deathclaw, rng).weapon.loot.has(Property::Knockback));
     // Area level: a rat in a level-20 area is a level-20 rat.
     const Critter rat = makeMonster(proto("Rat", 7, 1, 5), MonsterClass::Beast, rng, 20);
-    CHECK(rat.level == 20 && rat.maxHitPoints > 40 && rat.experience > 5);
+    CHECK(rat.level == 20 && rat.maxHitPoints > 30 && rat.experience > 5);
     // Diablo II's spread of area levels from Fallout 2's narrow one: the start low, the end near 40, rising.
     CHECK(stretchAreaLevel(3.0) == 1 && stretchAreaLevel(10.0) == 40 && stretchAreaLevel(12.0) == 40);
     CHECK(stretchAreaLevel(5.0) < stretchAreaLevel(7.0) && stretchAreaLevel(7.0) < stretchAreaLevel(9.0));

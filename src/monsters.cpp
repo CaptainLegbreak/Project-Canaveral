@@ -110,6 +110,19 @@ Critter makeMonster(const CritterProto& p, MonsterClass cls, std::mt19937& rng, 
     c.weapon.skill = m.skill;
     c.weapon.animationCode = m.weaponArt;
     c.weaponArt = m.weaponArt;
+    // Each kind's own trick (Diablo II's monsters each have theirs): beasts tear (bleeding), mutants and robots fire
+    // bursts (a second shot at half), deathclaws knock their prey down and back, ghouls feed on the wounded.
+    switch (cls) {
+        case MonsterClass::Beast: c.weapon.loot.add(Property::OpenWounds, 15, 15); break;
+        case MonsterClass::Mutant:
+        case MonsterClass::Robot: c.weapon.loot.add(Property::TwoShot, 50, 50); break;
+        case MonsterClass::Deathclaw:
+            c.weapon.loot.add(Property::Knockback, 25, 25);
+            c.weapon.loot.add(Property::CrushingBlow, 5, 5);
+            break;
+        case MonsterClass::Ghoul: c.weapon.loot.add(Property::LifeLeech, 10, 10); break;
+        default: break;
+    }
     // Stings and spores poison (over 4 seconds, as the poison affix does).
     if (cls == MonsterClass::Insect || cls == MonsterClass::Plant) {
         // Light at first (a pack of eight stings a lot): 1-3 over the four seconds, growing with damage.
